@@ -1,0 +1,103 @@
+#pragma once
+
+#ifndef GPUDATABASE_CUH
+#define GPUDATABASE_CUH
+#include "tpcc_schema.h"
+#include "tpcc_config.h"
+#include "tpcc_query.h"
+
+struct WorkloadConfig;
+
+class TPCCGPUDatabase {
+public:
+	TPCCGPUDatabase(const WorkloadConfig &config);
+
+	~TPCCGPUDatabase();
+
+	void import(const void *export_data, TPCC_SCHEMA type);
+
+	void init_clast_index();
+
+	WAREHOUSE_Table *get_warehouse() { return tbl_warehouse_d_; }
+	DISTRICT_Table *get_district() { return tbl_district_d_; }
+	CUSTOMER_Table *get_customer() { return tbl_customer_d_; }
+	HISTORY_Table *get_history() { return tbl_history_d_; }
+	NEWORDER_Table *get_neworder() { return tbl_neworder_d_; }
+	ORDER_Table *get_order() { return tbl_order_d_; }
+	ORDERLINE_Table *get_orderline() { return tbl_orderline_d_; }
+	STOCK_Table *get_stock() { return tbl_stock_d_; }
+	ITEM_Table *get_item() { return tbl_item_d_; }
+	CUSTOMER_clast_index *get_customer_clast_index() const { return customer_clast_index_d_; }
+
+	__device__ uint64_t MakeWarehouseKey(uint32_t w_id);
+
+	__device__ uint64_t MakeDistrictKey(uint32_t w_id, uint32_t d_id);
+
+	__device__ uint64_t MakeCustomerKey(uint32_t w_id, uint32_t d_id, uint32_t c_id);
+
+	__device__ uint64_t MakeHistoryKey(uint32_t w_id, uint32_t d_id, uint32_t c_id);
+
+	__device__ uint64_t MakeNewOrderKey(uint32_t w_id, uint32_t d_id, uint32_t o_id);
+
+	__device__ uint64_t MakeOrderKey(uint32_t w_id, uint32_t d_id, uint32_t o_id);
+
+	__device__ uint64_t MakeOrderLineKey(uint32_t w_id, uint32_t d_id, uint32_t o_id, uint32_t ol_number);
+
+	__device__ uint64_t MakeStockKey(uint32_t w_id, uint32_t i_id);
+
+	__device__ uint64_t MakeItemKey(uint32_t i_id);
+
+private:
+	WAREHOUSE_Table *tbl_warehouse_d_{nullptr};
+	size_t tbl_warehouse_size_{0};
+	DISTRICT_Table *tbl_district_d_{nullptr};
+	size_t tbl_district_size_{0};
+	CUSTOMER_Table *tbl_customer_d_{nullptr};
+	size_t tbl_customer_size_{0};
+	HISTORY_Table *tbl_history_d_{nullptr};
+	size_t tbl_history_size_{0};
+	NEWORDER_Table *tbl_neworder_d_{nullptr};
+	size_t tbl_neworder_size_{0};
+	ORDER_Table *tbl_order_d_{nullptr};
+	size_t tbl_order_size_{0};
+	ORDERLINE_Table *tbl_orderline_d_{nullptr};
+	size_t tbl_orderline_size_{0};
+	STOCK_Table *tbl_stock_d_{nullptr};
+	size_t tbl_stock_size_{0};
+	ITEM_Table *tbl_item_d_{nullptr};
+	size_t tbl_item_size_{0};
+
+	CUSTOMER_Table *tbl_customer_{nullptr};
+	CUSTOMER_clast_index *customer_clast_index_{nullptr};
+	CUSTOMER_clast_index *customer_clast_index_h_{nullptr};
+	CUSTOMER_clast_index *customer_clast_index_d_{nullptr};
+};
+
+__device__ inline int tpcc_payment_customer_find_id(
+	unsigned int idx, TPCC_Payment_query *txn,
+	const CUSTOMER_clast_index *index) {
+	auto c_w_id = txn[idx].p_c_w_id - 1;
+	auto c_d_id = txn[idx].p_c_d_id - 1;
+	auto c_last_int = txn[idx].p_c_last_int;
+
+	auto c_id_idx = index->c_last_int[(c_w_id * DIST_PER_WH + c_d_id) * 1000 + c_last_int];
+	// if (c_id_idx > CUST_PER_DIST * DIST_PER_WH * 4) {
+	// 	printf("c_id_idx:%d\n", c_id_idx);
+	// }
+	auto c_id = index->c_id[c_id_idx];
+	// if (c_id > CUST_PER_DIST) {
+	// 	printf("w_id:%d,d_id:%d,c_id:%d\n", c_w_id, c_d_id, c_id);
+	// }
+	return c_id;
+}
+
+class YCSBGPUDatabase {
+public:
+	YCSBGPUDatabase(const WorkloadConfig &config);
+
+	~YCSBGPUDatabase();
+
+private:
+};
+
+#endif //GPUDATABASE_CUH

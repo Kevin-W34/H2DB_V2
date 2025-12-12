@@ -1,0 +1,225 @@
+#pragma once
+
+#ifndef CC_HEADERS_H
+#define CC_HEADERS_H
+
+#include <atomic>
+#include <cstdint>
+
+// ==========================================
+// 基础 Header
+// ==========================================
+struct alignas(16) BasicHeader {
+	// 使用 atomic 保证标记操作的线程可见性
+	std::atomic<bool> tombstone_{false};
+
+	void reset() {
+		tombstone_.store(false, std::memory_order_relaxed);
+	}
+
+	void lock() {
+	}
+
+	void unlock() {
+	}
+
+	// 统一接口：标记删除
+	void mark_deleted() {
+		tombstone_.store(true, std::memory_order_release);
+	}
+
+	// 统一接口：检查是否已删除
+	bool is_deleted() const {
+		return tombstone_.load(std::memory_order_acquire);
+	}
+};
+
+// ==========================================
+// SILO Header (乐观并发控制)
+// ==========================================
+struct alignas(16) SILOHeader {
+	std::atomic<uint64_t> tid_word_{0};
+	std::atomic<bool> tombstone_{false};
+
+	static constexpr uint64_t LOCK_BIT = 1ULL << 63;
+	static constexpr uint64_t INITIAL_TID = 100;
+
+	SILOHeader() : tid_word_(INITIAL_TID) {
+	}
+
+	void reset() {
+		// 1. 重置 TID Word
+		// 恢复到初始状态：无锁，且版本号为一个安全的初始值。
+		// 使用 relaxed 内存序即可，因为 reset 通常发生在对象对其他线程可见之前。
+		tid_word_.store(INITIAL_TID, std::memory_order_relaxed);
+		// 2. 重置 Tombstone
+		// 确保新分配的行默认是“存活”状态。
+		tombstone_.store(false, std::memory_order_relaxed);
+	}
+
+	// 获取原始字（包含锁位）- 用于读操作的原子快照
+	uint64_t get_raw_word() const {
+		return tid_word_.load(std::memory_order_acquire);
+	}
+
+	// 从原始字中提取 TID
+	static uint64_t extract_tid(uint64_t raw_word) {
+		return raw_word & (~LOCK_BIT);
+	}
+
+	uint64_t get_tid() const {
+		return extract_tid(get_raw_word());
+	}
+
+	// 尝试加锁
+	bool try_lock() {
+		uint64_t old_val = tid_word_.load(std::memory_order_relaxed);
+		if (old_val & LOCK_BIT) return false;
+		// 使用 acquire_release 确保锁临界区内的操作不溢出
+		return tid_word_.compare_exchange_strong(old_val, old_val | LOCK_BIT,
+		                                         std::memory_order_acq_rel);
+	}
+
+	void unlock() {
+		tid_word_.fetch_and(~LOCK_BIT, std::memory_order_release);
+	}
+
+	void unlock_with_new_tid(uint64_t new_tid) {
+		tid_word_.store(new_tid, std::memory_order_release);
+	}
+
+	// Tombstone 操作
+	void mark_deleted() { tombstone_.store(true, std::memory_order_release); }
+	void unmark_deleted() { tombstone_.store(false, std::memory_order_release); }
+	bool is_deleted() const { return tombstone_.load(std::memory_order_acquire); }
+};
+
+// ==========================================
+// 2PL Header (悲观锁)
+// ==========================================
+struct alignas(16) TwoPLHeader {
+	std::atomic<uint32_t> latch_word{0};
+
+	// 压缩空间：我们可以利用 padding，或者单独开一个 bool
+	// 这里为了简单直观，单独定义 atomic<bool>
+	std::atomic<bool> tombstone_{false};
+
+	// 逻辑锁信息
+	std::atomic<uint64_t> lock_info{0};
+
+	void reset() {
+		latch_word.store(0, std::memory_order_relaxed);
+		tombstone_.store(false, std::memory_order_relaxed);
+		lock_info.store(0, std::memory_order_relaxed);
+	}
+
+	void mark_deleted() {
+		tombstone_.store(true, std::memory_order_release);
+	}
+
+	bool is_deleted() const {
+		return tombstone_.load(std::memory_order_acquire);
+	}
+};
+
+struct alignas(16) LTPGHeader {
+	// 使用 atomic 保证标记操作的线程可见性
+	std::atomic<bool> tombstone_{false};
+
+	void reset() {
+		tombstone_.store(false, std::memory_order_relaxed);
+	}
+
+	void lock() {
+	}
+
+	void unlock() {
+	}
+
+	// 统一接口：标记删除
+	void mark_deleted() {
+		tombstone_.store(true, std::memory_order_release);
+	}
+
+	// 统一接口：检查是否已删除
+	bool is_deleted() const {
+		return tombstone_.load(std::memory_order_acquire);
+	}
+};
+
+struct alignas(16) GACCOHeader {
+	// 使用 atomic 保证标记操作的线程可见性
+	std::atomic<bool> tombstone_{false};
+
+	void reset() {
+		tombstone_.store(false, std::memory_order_relaxed);
+	}
+
+	void lock() {
+	}
+
+	void unlock() {
+	}
+
+	// 统一接口：标记删除
+	void mark_deleted() {
+		tombstone_.store(true, std::memory_order_release);
+	}
+
+	// 统一接口：检查是否已删除
+	bool is_deleted() const {
+		return tombstone_.load(std::memory_order_acquire);
+	}
+};
+
+struct alignas(16) SUBHeader {
+	// 使用 atomic 保证标记操作的线程可见性
+	std::atomic<bool> tombstone_{false};
+
+	void reset() {
+		tombstone_.store(false, std::memory_order_relaxed);
+	}
+
+	void lock() {
+	}
+
+	void unlock() {
+	}
+
+	// 统一接口：标记删除
+	void mark_deleted() {
+		tombstone_.store(true, std::memory_order_release);
+	}
+
+	// 统一接口：检查是否已删除
+	bool is_deleted() const {
+		return tombstone_.load(std::memory_order_acquire);
+	}
+};
+
+struct alignas(16) THEOHeader {
+	// 使用 atomic 保证标记操作的线程可见性
+	std::atomic<bool> tombstone_{false};
+
+	void reset() {
+		tombstone_.store(false, std::memory_order_relaxed);
+	}
+
+	void lock() {
+	}
+
+	void unlock() {
+	}
+
+	// 统一接口：标记删除
+	void mark_deleted() {
+		tombstone_.store(true, std::memory_order_release);
+	}
+
+	// 统一接口：检查是否已删除
+	bool is_deleted() const {
+		return tombstone_.load(std::memory_order_acquire);
+	}
+};
+
+#endif //CC_HEADERS_H

@@ -1,0 +1,1 @@
+cuda-gdb ./cmake-build-debug/H2DB

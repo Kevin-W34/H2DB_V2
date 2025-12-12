@@ -1,0 +1,34 @@
+#pragma once
+
+#ifndef GPU_INTERFACE_H
+#define GPU_INTERFACE_H
+
+#include "tpcc_config.h"
+#include "workload_config.h"
+
+extern "C" {
+void init_gpu_db(const WorkloadConfig &config, void *&gpu_handle);
+
+void clear_gpu_db(const WorkloadConfig &config, void *gpu_handle);
+
+void import_db(const WorkloadConfig &config, void *export_data,
+               TPCC_SCHEMA type, void *gpu_handle);
+
+void init_clast_index(const WorkloadConfig &config, void *gpu_handle);
+
+void init_gpu(const WorkloadConfig &config, void *&gpu_handle);
+
+void clear_gpu(const WorkloadConfig &config, void *gpu_handle);
+
+void print_gpu_stats(const WorkloadConfig &config, void *gpu_handle);
+
+void import_queries(const WorkloadConfig &config, void *export_queries,
+                    TPCC_OP type, void *gpu_handle);
+
+void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle);
+
+void get_gpu_results(const WorkloadConfig &config, void *gpu_handle,
+                     uint32_t &commit, uint32_t &abort);
+}
+
+#endif //GPU_INTERFACE_H

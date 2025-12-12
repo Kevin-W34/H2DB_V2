@@ -1,0 +1,42 @@
+cmake_minimum_required(VERSION 3.22)
+project(H2DB_V2)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -lpthread")
+
+set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0 -lpthread")
+
+find_package(TBB REQUIRED)
+
+add_subdirectory(cuda)
+
+# c++源文件
+file(GLOB SOURCES
+        src/benchmarks/*.cpp
+        src/cc/*.cpp
+        src/storage/*.cpp
+        src/system/*.cpp
+        src/utils/*.cpp
+        src/tests/*.cpp
+)
+
+# 创建c++可执行文件
+add_executable(H2DB main.cpp ${SOURCES})
+
+target_link_libraries(H2DB PRIVATE TBB::tbb)
+
+target_link_libraries(H2DB PRIVATE GPULibrary)
+
+target_include_directories(H2DB PUBLIC
+        include/benchmarks
+        include/cc
+        include/storage
+        include/system
+        include/utils
+        include/tests
+        include/interface
+        data)

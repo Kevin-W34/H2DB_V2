@@ -1,0 +1,59 @@
+#include "parse_config.h"
+
+#include <iostream>
+
+#include "cc_config.h"
+#include "workload_config.h"
+
+void print_help() {
+	std::cout << "Usage: ./tpcc_test [options]" << std::endl
+			<< "Options:" << std::endl
+			<< "  --cc                    Set concurrency control method (default: 0)" << std::endl
+			<< "  --scale-factor <int>    Set TPC-C Scale Factor (default: 4)" << std::endl
+			<< "  --threads <int>         Set number of worker threads (default: 4)" << std::endl
+			<< "  --duration <int>        Set benchmark duration in seconds (default: 10)" << std::endl
+			<< "  --use-gpu <0|1>         Enable GPU (default: 0)" << std::endl
+			<< "  --batch-size <int>      Set GPU batch size (default: 4096)" << std::endl
+			<< "  --txn-rate <float>      Set transaction rate (default: 0.5)" << std::endl
+			<< "  --help                  Show this help message" << std::endl;
+}
+
+WorkloadConfig parse_config(int argc, char **argv) {
+	// 1. 设置默认配置
+	WorkloadConfig config{};
+	config.selected_cc = GACCO;
+	config.scale_factor = 4;
+	config.num_threads = 1;
+	config.duration_seconds = 10;
+	config.benchmark = TPCC;
+	config.use_gpu = true;
+	config.batch_size = 1024;
+	config.txn_rate = 0.5;
+	config.gpu_device_cnt = 1;
+	config.gpu_device_id[0] = 0;
+	// 2. 解析命令行参数
+	for (int i = 1; i < argc; ++i) {
+		std::string arg = argv[i];
+		if (arg == "--help") {
+			print_help();
+		} else if (arg == "--cc") {
+			if (i + 1 < argc) config.selected_cc = std::stoi(argv[++i]);
+		} else if (arg == "--scale-factor") {
+			if (i + 1 < argc) config.scale_factor = std::stoi(argv[++i]);
+		} else if (arg == "--threads") {
+			if (i + 1 < argc) config.num_threads = std::stoi(argv[++i]);
+		} else if (arg == "--duration") {
+			if (i + 1 < argc) config.duration_seconds = std::stoi(argv[++i]);
+		} else if (arg == "--use-gpu") {
+			if (i + 1 < argc) config.use_gpu = (std::stoi(argv[++i]) != 0);
+		} else if (arg == "--batch-size") {
+			if (i + 1 < argc) config.batch_size = std::stoi(argv[++i]);
+		} else if (arg == "--txn-rate") {
+			if (i + 1 < argc) config.txn_rate = std::stof(argv[++i]);
+		} else {
+			std::cerr << "Unknown argument: " << arg << std::endl;
+		}
+	}
+	return config;
+}
+

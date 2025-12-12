@@ -1,0 +1,59 @@
+#include "test_tpcc.h"
+
+#include "../../data/cc_config.h"
+#include "cc_headers.h"
+#include "cc_ltpg.h"
+#include "print.h"
+#include "tpcc_database.h"
+#include "tpcc_workload.h"
+#include "../../data/workload_config.h"
+
+void test_tpcc(const WorkloadConfig &config) {
+	if (config.benchmark == TPCC) {
+		PrintSeparator();
+		std::cout << "TPC-C Benchmark System Test" << std::endl;
+		PrintSeparator();
+
+		print_config(config);
+
+		if (!config.use_gpu) {
+			if (config.selected_cc == SILO) {
+				std::cout << "CC Mode is SILO" << std::endl;
+				run_cpu_tpcc<SILOHeader>(config);
+			} else if (config.selected_cc == TWO_PL) {
+				std::cout << "CC Mode is Two PL" << std::endl;
+				run_cpu_tpcc<TwoPLHeader>(config);
+			} else if (config.selected_cc == HSTORE) {
+				std::cout << "HSTORE not supported yet" << std::endl;
+			} else if (config.selected_cc == TICTOC) {
+				std::cout << "TICTOC not supported yet" << std::endl;
+			} else if (config.selected_cc == WAIT_DIE) {
+				std::cout << "WAIT_DIE not supported yet" << std::endl;
+			} else if (config.selected_cc == NO_WAIT) {
+				std::cout << "NO_WAIT not supported yet" << std::endl;
+			} else if (config.selected_cc == WOUND_WAIT) {
+				std::cout << "WOUND_WAIT not supported yet" << std::endl;
+			} else {
+				std::cerr << "Unknown CPU CC Mode!" << std::endl;
+			}
+		} else {
+			if (config.selected_cc == LTPG) {
+				run_gpu_tpcc<LTPGHeader>(config);
+				std::cout << "CC Mode is LTPG" << std::endl;
+			} else if (config.selected_cc == GACCO) {
+				run_gpu_tpcc<GACCOHeader>(config);
+				std::cout << "CC Mode is GACCO" << std::endl;
+			} else if (config.selected_cc == SUB) {
+				run_gpu_tpcc<SUBHeader>(config);
+				std::cout << "CC Mode is SUB" << std::endl;
+			} else if (config.selected_cc == SUBASYNC) {
+				std::cout << "SUBASYNC not supported yet" << std::endl;
+			} else if (config.selected_cc == THEO) {
+				run_gpu_tpcc<THEOHeader>(config);
+				std::cout << "CC Mode is THEO" << std::endl;
+			} else {
+				std::cerr << "Unknown GPU CC Mode!" << std::endl;
+			}
+		}
+	}
+}

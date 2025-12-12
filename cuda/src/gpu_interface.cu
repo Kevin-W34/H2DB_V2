@@ -1,0 +1,156 @@
+#include "gpu_interface.cuh"
+
+#include "cc_config.h"
+#include "common_gpu.cuh"
+#include "GPUDatabase.cuh"
+#include "LTPGHandle.cuh"
+#include "GACCOHandle.cuh"
+#include "SUBHandle.cuh"
+#include "THEOHandle.cuh"
+
+extern "C" {
+void init_gpu_db(const WorkloadConfig &config, void *&gpu_db_handle) {
+	PrintGpuMemoryUsage();
+	if (config.benchmark == TPCC) {
+		gpu_db_handle = new TPCCGPUDatabase(config);
+	} else if (config.benchmark == YCSB) {
+	} else {
+		std::cout << "Invalid Benchmark" << std::endl;
+	}
+}
+
+void clear_gpu_db(const WorkloadConfig &config, void *gpu_db_handle) {
+	if (config.benchmark == TPCC) {
+		delete static_cast<TPCCGPUDatabase *>(gpu_db_handle);
+	} else if (config.benchmark == YCSB) {
+		std::cout << "This is the unique task of TPCC" << std::endl;
+	} else {
+		std::cout << "Invalid Benchmark" << std::endl;
+	}
+}
+
+void import_db(const WorkloadConfig &config, void *export_data,
+               TPCC_SCHEMA type, void *gpu_db_handle) {
+	if (config.benchmark == TPCC) {
+		static_cast<TPCCGPUDatabase *>(gpu_db_handle)->import(export_data, type);
+	} else if (config.benchmark == YCSB) {
+		std::cout << "This is the unique task of TPCC" << std::endl;
+	} else {
+		std::cout << "Invalid Benchmark" << std::endl;
+	}
+}
+
+void init_clast_index(const WorkloadConfig &config, void *gpu_handle) {
+	if (config.benchmark == TPCC) {
+		static_cast<TPCCGPUDatabase *>(gpu_handle)->init_clast_index();
+	} else if (config.benchmark == YCSB) {
+		std::cout << "This is the unique task of TPCC" << std::endl;
+	} else {
+		std::cout << "Invalid Benchmark" << std::endl;
+	}
+}
+
+void init_gpu(const WorkloadConfig &config, void *&gpu_handle) {
+	if (config.use_gpu) {
+		if (config.selected_cc == LTPG) {
+			gpu_handle = new LTPGHandle(config);
+		} else if (config.selected_cc == GACCO) {
+			gpu_handle = new GACCOHandle(config);
+		} else if (config.selected_cc == SUB) {
+			gpu_handle = new SUBHandle(config);
+		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == THEO) {
+			gpu_handle = new THEOHandle(config);
+		} else {
+			std::cout << "Invalid CC" << std::endl;
+		}
+	}
+}
+
+void clear_gpu(const WorkloadConfig &config, void *gpu_handle) {
+	if (config.use_gpu) {
+		if (config.selected_cc == LTPG) {
+			delete static_cast<LTPGHandle *>(gpu_handle);
+		} else if (config.selected_cc == GACCO) {
+			delete static_cast<GACCOHandle *>(gpu_handle);
+		} else if (config.selected_cc == SUB) {
+			delete static_cast<SUBHandle *>(gpu_handle);
+		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == THEO) {
+			delete static_cast<THEOHandle *>(gpu_handle);
+		} else {
+			std::cout << "Invalid CC" << std::endl;
+		}
+	}
+}
+
+void print_gpu_stats(const WorkloadConfig &config, void *gpu_handle) {
+	if (config.use_gpu) {
+		if (config.selected_cc == LTPG) {
+			static_cast<LTPGHandle *>(gpu_handle)->print_stats();
+		} else if (config.selected_cc == GACCO) {
+			static_cast<GACCOHandle *>(gpu_handle)->print_stats();
+		} else if (config.selected_cc == SUB) {
+			static_cast<SUBHandle *>(gpu_handle)->print_stats();
+		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == THEO) {
+			static_cast<THEOHandle *>(gpu_handle)->print_stats();
+		} else {
+			std::cout << "Invalid CC" << std::endl;
+		}
+	}
+}
+
+void import_queries(const WorkloadConfig &config, void *export_queries,
+                    TPCC_OP type, void *gpu_handle) {
+	if (config.use_gpu) {
+		if (config.selected_cc == LTPG) {
+			static_cast<LTPGHandle *>(gpu_handle)->import(export_queries, type);
+		} else if (config.selected_cc == GACCO) {
+			static_cast<GACCOHandle *>(gpu_handle)->import(export_queries, type);
+		} else if (config.selected_cc == SUB) {
+			static_cast<SUBHandle *>(gpu_handle)->import(export_queries, type);
+		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == THEO) {
+			static_cast<THEOHandle *>(gpu_handle)->import(export_queries, type);
+		} else {
+			std::cout << "Invalid CC" << std::endl;
+		}
+	}
+}
+
+void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle) {
+	if (config.use_gpu) {
+		if (config.selected_cc == LTPG) {
+			static_cast<LTPGHandle *>(gpu_handle)->run(gpu_db_handle);
+		} else if (config.selected_cc == GACCO) {
+			static_cast<GACCOHandle *>(gpu_handle)->run(gpu_db_handle);
+		} else if (config.selected_cc == SUB) {
+			static_cast<SUBHandle *>(gpu_handle)->run(gpu_db_handle);
+		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == THEO) {
+			static_cast<THEOHandle *>(gpu_handle)->run(gpu_db_handle);
+		} else {
+			std::cout << "Invalid CC" << std::endl;
+		}
+	}
+}
+
+void get_gpu_results(const WorkloadConfig &config, void *gpu_handle,
+                     uint32_t &commit, uint32_t &abort) {
+	if (config.use_gpu) {
+		if (config.selected_cc == LTPG) {
+			static_cast<LTPGHandle *>(gpu_handle)->get_results(commit, abort);
+		} else if (config.selected_cc == GACCO) {
+			static_cast<GACCOHandle *>(gpu_handle)->get_results(commit, abort);
+		} else if (config.selected_cc == SUB) {
+			static_cast<SUBHandle *>(gpu_handle)->get_results(commit, abort);
+		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == THEO) {
+			static_cast<THEOHandle *>(gpu_handle)->get_results(commit, abort);
+		} else {
+			std::cout << "Invalid CC" << std::endl;
+		}
+	}
+}
+}
