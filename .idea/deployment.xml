@@ -28,11 +28,35 @@
           </excludedPaths>
         </serverdata>
       </paths>
+      <paths name="2080Ti docker (539b444b-c901-417c-9c0d-53d028c2e4be)">
+        <serverdata>
+          <mappings>
+            <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" />
+          </mappings>
+          <excludedPaths>
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-release" />
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-debug" />
+          </excludedPaths>
+        </serverdata>
+      </paths>
       <paths name="a6000 (9b1c7bda-4d46-4a1e-bdf6-16fa9b5bf0e0)">
         <serverdata>
           <mappings>
             <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" web="/" />
           </mappings>
+        </serverdata>
+      </paths>
+      <paths name="p100 (d4d3aa69-3e12-45da-a619-6ef32eb3a48b)">
+        <serverdata>
+          <mappings>
+            <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" />
+          </mappings>
+          <excludedPaths>
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-debug" />
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-release" />
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-debug" />
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-release" />
+          </excludedPaths>
         </serverdata>
       </paths>
     </serverData>
