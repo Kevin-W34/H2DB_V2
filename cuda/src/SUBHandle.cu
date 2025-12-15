@@ -27,6 +27,11 @@ SUBHandle::SUBHandle(const WorkloadConfig &config)
 	CUDA_CHECK(cudaMalloc(&neworder_results_d_, neworder_size_ * sizeof(SUB_neworder_result)));
 	CUDA_CHECK(cudaMalloc(&payment_results_d_, payment_size_ * sizeof(SUB_payment_result)));
 
+	// neworder_query_h_= new TPCC_Neworder_query[neworder_size_];
+	// payment_query_h_= new TPCC_Payment_query[payment_size_];
+	neworder_results_h_ = new SUB_neworder_result[neworder_size_];
+	payment_results_h_ = new SUB_payment_result[payment_size_];
+
 	CUDA_CHECK(cudaStreamCreate(&copy_stream_));
 	CUDA_CHECK(cudaStreamCreate(&exec_stream_));
 	CUDA_CHECK(cudaStreamCreate(&customer_stream_));
@@ -97,6 +102,10 @@ SUBHandle::~SUBHandle() {
 	CUDA_CHECK(cudaFree(payment_query_d_));
 	CUDA_CHECK(cudaFree(neworder_results_d_));
 	CUDA_CHECK(cudaFree(payment_results_d_));
+	// delete[] neworder_query_h_;
+	// delete[] payment_query_h_;
+	delete[] neworder_results_h_;
+	delete[] payment_results_h_;
 
 	CUDA_CHECK(cudaStreamDestroy(copy_stream_));
 	CUDA_CHECK(cudaStreamDestroy(exec_stream_));
@@ -146,9 +155,11 @@ SUBHandle::~SUBHandle() {
 void SUBHandle::import(void *export_queries, TPCC_OP type) {
 	auto start = std::chrono::high_resolution_clock::now();
 	if (type == TPCC_OP::NEWORDER) {
+		neworder_query_h_ = static_cast<TPCC_Neworder_query *>(export_queries);
 		CUDA_CHECK(cudaMemcpyAsync(neworder_query_d_, export_queries,
 			neworder_size_ * sizeof(TPCC_Neworder_query), cudaMemcpyHostToDevice,copy_stream_));
 	} else if (type == TPCC_OP::PAYMENT) {
+		payment_query_h_ = static_cast<TPCC_Payment_query *>(export_queries);
 		CUDA_CHECK(cudaMemcpyAsync(payment_query_d_, export_queries,
 			payment_size_*sizeof(TPCC_Payment_query), cudaMemcpyHostToDevice,copy_stream_));
 	} else {
@@ -194,6 +205,8 @@ void SUBHandle::run(void *gpu_db_handle) {
 			neworder_query_d_, payment_query_d_, neworder_results_d_,
 			payment_results_d_, txn_aux_d_, tbl_stock_record_d_, tpcc_db->get_stock());
 
+		tpcc_async_cpu_process(tpcc_db);
+
 		CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 	} else if (config_.benchmark == YCSB) {
@@ -223,20 +236,20 @@ void SUBHandle::clear_auxiliary_struct() {
 	CUDA_CHECK(cudaMemsetAsync(payment_results_d_,0,
 		payment_size_*sizeof(SUB_payment_result),copy_stream_));
 
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->neworder_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->history_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->orderline_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	// CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
+	// 	tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	// CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->neworder_id,0,
+	// 	tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	// CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->history_id,0,
+	// 	tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	// CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->orderline_id,0,
+	// 	tbl_district_size_*sizeof(uint32_t),copy_stream_));
 	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->query_offset,0,
 		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(&txn_aux_d_->commit_cnt,0,
-		sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(&txn_aux_d_->abort_cnt,0,
-		sizeof(uint32_t),copy_stream_));
+	// CUDA_CHECK(cudaMemsetAsync(&txn_aux_d_->commit_cnt,0,
+	// 	sizeof(uint32_t),copy_stream_));
+	// CUDA_CHECK(cudaMemsetAsync(&txn_aux_d_->abort_cnt,0,
+	// 	sizeof(uint32_t),copy_stream_));
 
 	CUDA_CHECK(cudaMemsetAsync(tbl_customer_record_h_->query_record,0xff,
 		batch_size_*sizeof(uint32_t),copy_stream_));
@@ -323,6 +336,45 @@ void SUBHandle::prepare_kernel() {
 		sizeof(int),cudaMemcpyDeviceToDevice,stock_stream_));
 	// CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 	// CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
+}
+
+void SUBHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
+	auto i = 0, j = 0;
+	auto tbl_warehouse = tpcc_db->get_warehouse_cpu();
+	auto tbl_district = tpcc_db->get_district_cpu();
+	for (; i < neworder_size_ && j < payment_size_;) {
+		auto neworder = neworder_query_h_[i];
+		auto payment = payment_query_h_[j];
+		if (neworder.txn_id < payment.txn_id) {
+			auto w_id = neworder.no_w_id - 1;
+			auto d_id = neworder.no_d_id - 1;
+			volatile auto w_tax = tbl_warehouse[w_id].W_TAX;
+			volatile auto d_tax = tbl_district[w_id * DIST_PER_WH + d_id].D_TAX;
+			++i;
+		} else {
+			auto w_id = payment.p_w_id - 1;
+			auto d_id = payment.p_d_id - 1;
+			auto h_amount = payment.p_h_amount;
+			tbl_warehouse[w_id].W_YTD += h_amount;
+			tbl_district[w_id * DIST_PER_WH + d_id].D_YTD += h_amount;
+			++j;
+		}
+	}
+	for (; i < neworder_size_; ++i) {
+		auto neworder = neworder_query_h_[i];
+		auto w_id = neworder.no_w_id - 1;
+		auto d_id = neworder.no_d_id - 1;
+		volatile auto w_tax = tbl_warehouse[w_id].W_TAX;
+		volatile auto d_tax = tbl_district[w_id * DIST_PER_WH + d_id].D_TAX;
+	}
+	for (; j < payment_size_; ++j) {
+		auto payment = payment_query_h_[j];
+		auto w_id = payment.p_w_id - 1;
+		auto d_id = payment.p_d_id - 1;
+		auto h_amount = payment.p_h_amount;
+		tbl_warehouse[w_id].W_YTD += h_amount;
+		tbl_district[w_id * DIST_PER_WH + d_id].D_YTD += h_amount;
+	}
 }
 
 __global__ void SUB_prepare_customer_kernel(

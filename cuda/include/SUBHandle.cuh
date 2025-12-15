@@ -118,6 +118,11 @@ private:
 	SUB_neworder_result *neworder_results_d_{nullptr};
 	SUB_payment_result *payment_results_d_{nullptr};
 
+	TPCC_Neworder_query *neworder_query_h_{nullptr};
+	TPCC_Payment_query *payment_query_h_{nullptr};
+	SUB_neworder_result *neworder_results_h_{nullptr};
+	SUB_payment_result *payment_results_h_{nullptr};
+
 	SUB_Txn_Aux *txn_aux_h_{nullptr};
 	SUB_Txn_Aux *txn_aux_d_{nullptr};
 
@@ -149,6 +154,10 @@ private:
 	void clear_auxiliary_struct();
 
 	void prepare_kernel();
+
+	void tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db);
+
+	// void ycsb_async_cpu_process(void *ycsb_db);
 };
 
 

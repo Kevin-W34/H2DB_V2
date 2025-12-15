@@ -18,6 +18,9 @@ public:
 
 	void init_clast_index();
 
+	WAREHOUSE_Table *get_warehouse_cpu() { return tbl_warehouse_; }
+	DISTRICT_Table *get_district_cpu() { return tbl_district_; }
+
 	WAREHOUSE_Table *get_warehouse() { return tbl_warehouse_d_; }
 	DISTRICT_Table *get_district() { return tbl_district_d_; }
 	CUSTOMER_Table *get_customer() { return tbl_customer_d_; }
@@ -48,6 +51,10 @@ public:
 	__device__ uint64_t MakeItemKey(uint32_t i_id);
 
 private:
+	WAREHOUSE_Table *tbl_warehouse_{nullptr};
+	DISTRICT_Table *tbl_district_{nullptr};
+
+
 	WAREHOUSE_Table *tbl_warehouse_d_{nullptr};
 	size_t tbl_warehouse_size_{0};
 	DISTRICT_Table *tbl_district_d_{nullptr};

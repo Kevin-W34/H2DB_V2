@@ -17,6 +17,9 @@ TPCCGPUDatabase::TPCCGPUDatabase(const WorkloadConfig &config)
 	  tbl_orderline_size_(config.scale_factor * DIST_PER_WH * OL_PER_DIST),
 	  tbl_stock_size_(config.scale_factor * MAX_ITEMS),
 	  tbl_item_size_(MAX_ITEMS) {
+	tbl_warehouse_ = new WAREHOUSE_Table[tbl_warehouse_size_];
+	tbl_district_ = new DISTRICT_Table[tbl_district_size_];
+
 	CUDA_CHECK(cudaMalloc(&tbl_warehouse_d_, tbl_warehouse_size_ * sizeof(WAREHOUSE_Table)));
 	CUDA_CHECK(cudaMalloc(&tbl_district_d_, tbl_district_size_ * sizeof(DISTRICT_Table)));
 	CUDA_CHECK(cudaMalloc(&tbl_customer_d_, tbl_customer_size_ * sizeof(CUSTOMER_Table)));
@@ -57,6 +60,9 @@ TPCCGPUDatabase::TPCCGPUDatabase(const WorkloadConfig &config)
 }
 
 TPCCGPUDatabase::~TPCCGPUDatabase() {
+	delete[]tbl_warehouse_;
+	delete[]tbl_district_;
+
 	CUDA_CHECK(cudaFree(tbl_warehouse_d_));
 	CUDA_CHECK(cudaFree(tbl_district_d_));
 	CUDA_CHECK(cudaFree(tbl_customer_d_));
@@ -79,15 +85,17 @@ TPCCGPUDatabase::~TPCCGPUDatabase() {
 
 void TPCCGPUDatabase::import(const void *export_data, TPCC_SCHEMA type) {
 	if (type == TPCC_SCHEMA::WAREHOUSE) {
+		std::memcpy(tbl_warehouse_, export_data, tbl_warehouse_size_ * sizeof(WAREHOUSE_Table));
 		CUDA_CHECK(cudaMemcpy(tbl_warehouse_d_, export_data,
 			tbl_warehouse_size_ * sizeof(WAREHOUSE_Table), cudaMemcpyHostToDevice));
 	} else if (type == TPCC_SCHEMA::DISTRICT) {
+		std::memcpy(tbl_district_, export_data, tbl_district_size_ * sizeof(DISTRICT_Table));
 		CUDA_CHECK(cudaMemcpy(tbl_district_d_, export_data,
 			tbl_district_size_ * sizeof(DISTRICT_Table), cudaMemcpyHostToDevice));
 	} else if (type == TPCC_SCHEMA::CUSTOMER) {
+		std::memcpy(tbl_customer_, export_data, tbl_customer_size_ * sizeof(CUSTOMER_Table));
 		CUDA_CHECK(cudaMemcpy(tbl_customer_d_, export_data,
 			tbl_customer_size_ * sizeof(CUSTOMER_Table), cudaMemcpyHostToDevice));
-		std::memcpy(tbl_customer_, export_data, tbl_customer_size_ * sizeof(CUSTOMER_Table));
 	} else if (type == TPCC_SCHEMA::HISTORY) {
 	} else if (type == TPCC_SCHEMA::NEWORDER) {
 	} else if (type == TPCC_SCHEMA::ORDER) {
