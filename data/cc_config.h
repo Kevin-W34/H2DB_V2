@@ -20,7 +20,7 @@ enum CCProtocol {
 	LTPG,
 	GACCO,
 	SUB,
-	SUBASYNC,
+	SUBSTREAM,
 	THEO
 };
 

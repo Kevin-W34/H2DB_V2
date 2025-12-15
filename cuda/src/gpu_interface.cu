@@ -6,6 +6,7 @@
 #include "LTPGHandle.cuh"
 #include "GACCOHandle.cuh"
 #include "SUBHandle.cuh"
+#include "SUBStreamHandle.cuh"
 #include "THEOHandle.cuh"
 
 extern "C" {
@@ -58,7 +59,8 @@ void init_gpu(const WorkloadConfig &config, void *&gpu_handle) {
 			gpu_handle = new GACCOHandle(config);
 		} else if (config.selected_cc == SUB) {
 			gpu_handle = new SUBHandle(config);
-		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == SUBSTREAM) {
+			gpu_handle = new SUBStreamHandle(config);
 		} else if (config.selected_cc == THEO) {
 			gpu_handle = new THEOHandle(config);
 		} else {
@@ -75,7 +77,8 @@ void clear_gpu(const WorkloadConfig &config, void *gpu_handle) {
 			delete static_cast<GACCOHandle *>(gpu_handle);
 		} else if (config.selected_cc == SUB) {
 			delete static_cast<SUBHandle *>(gpu_handle);
-		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == SUBSTREAM) {
+			delete static_cast<SUBStreamHandle *>(gpu_handle);
 		} else if (config.selected_cc == THEO) {
 			delete static_cast<THEOHandle *>(gpu_handle);
 		} else {
@@ -92,7 +95,8 @@ void print_gpu_stats(const WorkloadConfig &config, void *gpu_handle) {
 			static_cast<GACCOHandle *>(gpu_handle)->print_stats();
 		} else if (config.selected_cc == SUB) {
 			static_cast<SUBHandle *>(gpu_handle)->print_stats();
-		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == SUBSTREAM) {
+			static_cast<SUBStreamHandle *>(gpu_handle)->print_stats();
 		} else if (config.selected_cc == THEO) {
 			static_cast<THEOHandle *>(gpu_handle)->print_stats();
 		} else {
@@ -110,7 +114,8 @@ void import_queries(const WorkloadConfig &config, void *export_queries,
 			static_cast<GACCOHandle *>(gpu_handle)->import(export_queries, type);
 		} else if (config.selected_cc == SUB) {
 			static_cast<SUBHandle *>(gpu_handle)->import(export_queries, type);
-		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == SUBSTREAM) {
+			static_cast<SUBStreamHandle *>(gpu_handle)->import(export_queries, type);
 		} else if (config.selected_cc == THEO) {
 			static_cast<THEOHandle *>(gpu_handle)->import(export_queries, type);
 		} else {
@@ -127,7 +132,8 @@ void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle
 			static_cast<GACCOHandle *>(gpu_handle)->run(gpu_db_handle);
 		} else if (config.selected_cc == SUB) {
 			static_cast<SUBHandle *>(gpu_handle)->run(gpu_db_handle);
-		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == SUBSTREAM) {
+			static_cast<SUBStreamHandle *>(gpu_handle)->run(gpu_db_handle);
 		} else if (config.selected_cc == THEO) {
 			static_cast<THEOHandle *>(gpu_handle)->run(gpu_db_handle);
 		} else {
@@ -145,7 +151,8 @@ void get_gpu_results(const WorkloadConfig &config, void *gpu_handle,
 			static_cast<GACCOHandle *>(gpu_handle)->get_results(commit, abort);
 		} else if (config.selected_cc == SUB) {
 			static_cast<SUBHandle *>(gpu_handle)->get_results(commit, abort);
-		} else if (config.selected_cc == SUBASYNC) {
+		} else if (config.selected_cc == SUBSTREAM) {
+			static_cast<SUBStreamHandle *>(gpu_handle)->get_results(commit, abort);
 		} else if (config.selected_cc == THEO) {
 			static_cast<THEOHandle *>(gpu_handle)->get_results(commit, abort);
 		} else {

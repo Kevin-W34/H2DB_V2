@@ -311,14 +311,14 @@ void SUBHandle::prepare_kernel() {
 	// CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 	// CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 
-	compact_value_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+	SUB_compact_value_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
 		tbl_customer_record_h_->query_record, tbl_customer_record_h_->query_txn_id,
 		tbl_customer_record_h_->query_offset, tbl_customer_record_h_->query_mark_offset,
 		tbl_customer_record_h_->record_inside_offset, tbl_customer_record_h_->query_mark,
 		tbl_customer_size_, tbl_customer_record_h_->uni_record_id,
 		tbl_customer_record_h_->query_record_out, tbl_customer_record_h_->query_txn_id_out,
 		&tbl_customer_record_d_->cur_offset);
-	compact_value_kernel<<<(neworder_size_ * MAX_OL_CNT + 255) / 256,256,0,stock_stream_>>>(
+	SUB_compact_value_kernel<<<(neworder_size_ * MAX_OL_CNT + 255) / 256,256,0,stock_stream_>>>(
 		tbl_stock_record_h_->query_record, tbl_stock_record_h_->query_txn_id,
 		tbl_stock_record_h_->query_offset, tbl_stock_record_h_->query_mark_offset,
 		tbl_stock_record_h_->record_inside_offset, tbl_stock_record_h_->query_mark,
@@ -494,7 +494,7 @@ __global__ void SUB_prepare_stock_kernel(
 }
 
 
-__global__ void compact_value_kernel(
+__global__ void SUB_compact_value_kernel(
 	const uint32_t *keys,
 	const uint32_t *values,
 	const uint32_t *offsets,
@@ -581,7 +581,7 @@ __global__ void SUB_execute_customer_kernel(int neworder_cnt, int payment_cnt,
 			uint32_t my_txnid[1];
 			my_txnid[0] = laneID >= cur_cnt ? UINT_MAX : customer_record->query_txn_id[txn_start_offset + laneID];
 
-			WarpMergeSortT(temp_storage[warpBlockID]).Sort(my_txnid, CustomLess());
+			WarpMergeSortT(temp_storage[warpBlockID]).Sort(my_txnid, CustomLessSUB());
 			warp.sync();
 			auto c_balance = customer_table[cur_offset].C_BALANCE;
 			auto c_ytd_payment = customer_table[cur_offset].C_YTD_PAYMENT;
@@ -676,7 +676,7 @@ __global__ void SUB_execute_stock_kernel(int neworder_cnt, int payment_cnt,
 			uint32_t my_txnid[1];
 			my_txnid[0] = laneID >= cur_cnt ? UINT_MAX : stock_record->query_txn_id[txn_start_offset + laneID];
 
-			WarpMergeSortT(temp_storage[warpBlockID]).Sort(my_txnid, CustomLess());
+			WarpMergeSortT(temp_storage[warpBlockID]).Sort(my_txnid, CustomLessSUB());
 			warp.sync();
 			auto s_quantity = stock_table[cur_offset].S_QUANTITY;
 			auto s_ytd = stock_table[cur_offset].S_YTD;

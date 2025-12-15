@@ -182,7 +182,7 @@ __global__ void SUB_prepare_stock_kernel(
 	ITEM_Table *item_table,
 	const CUSTOMER_clast_index *customer_clast_index);
 
-__global__ void compact_value_kernel(
+__global__ void SUB_compact_value_kernel(
 	const uint32_t *keys,
 	const uint32_t *values,
 	const uint32_t *offsets,
@@ -195,7 +195,7 @@ __global__ void compact_value_kernel(
 	uint32_t *values_out,
 	const uint32_t *d_real_count);
 
-struct CustomLess {
+struct CustomLessSUB {
 	template<typename DataType>
 	__device__ bool operator()(
 		const DataType &lhs, const DataType &rhs) {

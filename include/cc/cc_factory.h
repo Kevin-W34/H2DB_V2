@@ -9,6 +9,7 @@
 #include "cc_manager.h"
 #include "cc_silo.h"
 #include "cc_sub.h"
+#include "cc_substream.h"
 #include "cc_theo.h"
 #include "workload_config.h"
 
@@ -38,8 +39,8 @@ inline void register_cc(const WorkloadConfig &config, CCManager *&cc) {
 			cc == new CC_GACCO();
 		} else if (config.selected_cc == SUB) {
 			cc = new CC_SUB();
-		} else if (config.selected_cc == SUBASYNC) {
-			std::cout << "SUBASYNC not supported yet" << std::endl;
+		} else if (config.selected_cc == SUBSTREAM) {
+			cc = new CC_SUBSTREAM();
 		} else if (config.selected_cc == THEO) {
 			cc = new CC_THEO();
 		} else {

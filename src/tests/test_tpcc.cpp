@@ -46,8 +46,9 @@ void test_tpcc(const WorkloadConfig &config) {
 			} else if (config.selected_cc == SUB) {
 				run_gpu_tpcc<SUBHeader>(config);
 				std::cout << "CC Mode is SUB" << std::endl;
-			} else if (config.selected_cc == SUBASYNC) {
-				std::cout << "SUBASYNC not supported yet" << std::endl;
+			} else if (config.selected_cc == SUBSTREAM) {
+				run_gpu_tpcc<SUBStreamHeader>(config);
+				std::cout << "CC Mode is SUBStream" << std::endl;
 			} else if (config.selected_cc == THEO) {
 				run_gpu_tpcc<THEOHeader>(config);
 				std::cout << "CC Mode is THEO" << std::endl;
