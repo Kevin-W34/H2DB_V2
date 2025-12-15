@@ -94,6 +94,7 @@ private:
 	uint32_t batch_size_{0};
 	uint32_t neworder_size_{0};
 	uint32_t payment_size_{0};
+
 	size_t tbl_warehouse_size_{0};
 	size_t tbl_district_size_{0};
 	size_t tbl_customer_size_{0};
@@ -145,8 +146,6 @@ private:
 	void *stock_exclusive_sum_temp_storage_{nullptr};
 	size_t stock_exclusive_sum_temp_storage_bytes_ = 0;
 
-	uint32_t stock_cur_offset_{0};
-
 	void clear_auxiliary_struct();
 
 	void prepare_kernel();
@@ -181,11 +180,11 @@ __global__ void compact_value_kernel(
 	const uint32_t *uni_record_offsets,
 	uint32_t *record_inside_offsets,
 	uint32_t *marks,
-	uint32_t N,
 	uint32_t num_records,
 	uint32_t *uni_record_id_out,
 	uint32_t *keys_out,
-	uint32_t *values_out);
+	uint32_t *values_out,
+	const uint32_t *d_real_count);
 
 struct CustomLess {
 	template<typename DataType>

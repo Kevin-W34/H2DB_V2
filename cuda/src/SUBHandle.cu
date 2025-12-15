@@ -180,9 +180,9 @@ void SUBHandle::run(void *gpu_db_handle) {
 			neworder_query_d_, payment_query_d_, neworder_results_d_,
 			payment_results_d_, txn_aux_d_, tbl_stock_record_d_,
 			tpcc_db->get_item(), tpcc_db->get_customer_clast_index());
-		CUDA_CHECK(cudaMemcpyAsync(&stock_cur_offset_,&tbl_stock_record_d_->cur_offset,
-			sizeof(uint32_t),cudaMemcpyDeviceToHost,stock_stream_));
 
+		// CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
+		// CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 		prepare_kernel();
 
 		SUB_execute_customer_kernel<<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
@@ -254,8 +254,6 @@ void SUBHandle::clear_auxiliary_struct() {
 		tbl_customer_size_*sizeof(uint32_t),copy_stream_));
 	CUDA_CHECK(cudaMemsetAsync(tbl_customer_record_h_->uni_record_id,0xff,
 		tbl_customer_size_*sizeof(uint32_t),copy_stream_));
-	// CUDA_CHECK(cudaMemsetAsync(&tbl_customer_record_d_->cur_offset,0,
-	// 	sizeof(uint32_t),copy_stream_));
 	CUDA_CHECK(cudaMemcpyAsync(tbl_customer_record_d_,tbl_customer_record_h_,
 		sizeof(SUB_table_record),cudaMemcpyHostToDevice,copy_stream_));
 
@@ -275,8 +273,6 @@ void SUBHandle::clear_auxiliary_struct() {
 		tbl_stock_size_*sizeof(uint32_t),copy_stream_));
 	CUDA_CHECK(cudaMemsetAsync(tbl_stock_record_h_->uni_record_id,0xff,
 		tbl_stock_size_*sizeof(uint32_t),copy_stream_));
-	// CUDA_CHECK(cudaMemsetAsync(&tbl_stock_record_d_->cur_offset,0,
-	// 	sizeof(uint32_t),copy_stream_));
 	CUDA_CHECK(cudaMemcpyAsync(tbl_stock_record_d_,tbl_stock_record_h_,
 		sizeof(SUB_table_record),cudaMemcpyHostToDevice,copy_stream_));
 }
@@ -306,16 +302,16 @@ void SUBHandle::prepare_kernel() {
 		tbl_customer_record_h_->query_record, tbl_customer_record_h_->query_txn_id,
 		tbl_customer_record_h_->query_offset, tbl_customer_record_h_->query_mark_offset,
 		tbl_customer_record_h_->record_inside_offset, tbl_customer_record_h_->query_mark,
-		batch_size_,
 		tbl_customer_size_, tbl_customer_record_h_->uni_record_id,
-		tbl_customer_record_h_->query_record_out, tbl_customer_record_h_->query_txn_id_out);
-	compact_value_kernel<<<(stock_cur_offset_ + 255) / 256,256,0,stock_stream_>>>(
+		tbl_customer_record_h_->query_record_out, tbl_customer_record_h_->query_txn_id_out,
+		&tbl_customer_record_d_->cur_offset);
+	compact_value_kernel<<<(neworder_size_ * MAX_OL_CNT + 255) / 256,256,0,stock_stream_>>>(
 		tbl_stock_record_h_->query_record, tbl_stock_record_h_->query_txn_id,
 		tbl_stock_record_h_->query_offset, tbl_stock_record_h_->query_mark_offset,
 		tbl_stock_record_h_->record_inside_offset, tbl_stock_record_h_->query_mark,
-		stock_cur_offset_,
 		tbl_stock_size_, tbl_stock_record_h_->uni_record_id,
-		tbl_stock_record_h_->query_record_out, tbl_stock_record_h_->query_txn_id_out);
+		tbl_stock_record_h_->query_record_out, tbl_stock_record_h_->query_txn_id_out,
+		&tbl_stock_record_d_->cur_offset);
 	// CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 	// CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 
@@ -453,19 +449,18 @@ __global__ void compact_value_kernel(
 	const uint32_t *uni_record_offsets,
 	uint32_t *record_inside_offsets,
 	uint32_t *marks,
-	uint32_t N,
 	uint32_t num_records,
 	uint32_t *uni_record_id_out,
 	uint32_t *keys_out,
-	uint32_t *values_out) {
+	uint32_t *values_out,
+	const uint32_t *d_real_count) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	if (thID >= N)
-		return;
+	if (d_real_count && thID >= *d_real_count) return;
 	auto key = keys[thID];
 	auto value = values[thID];
+	if (key >= num_records) return;
 	auto mark = marks[key];
-	if (key >= num_records || mark == 0)
-		return;
+	if (mark == 0) return;
 	auto inside_offset = atomicAdd(&record_inside_offsets[key], 1);
 	auto outside_offset = offsets[key];
 	keys_out[inside_offset + outside_offset] = key;
