@@ -27,8 +27,6 @@ SUBHandle::SUBHandle(const WorkloadConfig &config)
 	CUDA_CHECK(cudaMalloc(&neworder_results_d_, neworder_size_ * sizeof(SUB_neworder_result)));
 	CUDA_CHECK(cudaMalloc(&payment_results_d_, payment_size_ * sizeof(SUB_payment_result)));
 
-	// neworder_query_h_= new TPCC_Neworder_query[neworder_size_];
-	// payment_query_h_= new TPCC_Payment_query[payment_size_];
 	neworder_results_h_ = new SUB_neworder_result[neworder_size_];
 	payment_results_h_ = new SUB_payment_result[payment_size_];
 
@@ -102,8 +100,6 @@ SUBHandle::~SUBHandle() {
 	CUDA_CHECK(cudaFree(payment_query_d_));
 	CUDA_CHECK(cudaFree(neworder_results_d_));
 	CUDA_CHECK(cudaFree(payment_results_d_));
-	// delete[] neworder_query_h_;
-	// delete[] payment_query_h_;
 	delete[] neworder_results_h_;
 	delete[] payment_results_h_;
 
