@@ -26,6 +26,8 @@ LTPGHandle::LTPGHandle(const WorkloadConfig &config)
 
 	CUDA_CHECK(cudaStreamCreate(&copy_stream_));
 	CUDA_CHECK(cudaStreamCreate(&exec_stream_));
+	CUDA_CHECK(cudaStreamCreate(&n_stream_));
+	CUDA_CHECK(cudaStreamCreate(&p_stream_));
 
 	CUDA_CHECK(cudaMallocHost(&txn_aux_h_,sizeof(LTPG_Txn_Aux)));
 	CUDA_CHECK(cudaMalloc(&txn_aux_h_->order_id, tbl_district_size_ * sizeof(uint32_t)));
@@ -57,6 +59,8 @@ LTPGHandle::~LTPGHandle() {
 
 	CUDA_CHECK(cudaStreamDestroy(copy_stream_));
 	CUDA_CHECK(cudaStreamDestroy(exec_stream_));
+	CUDA_CHECK(cudaStreamDestroy(n_stream_));
+	CUDA_CHECK(cudaStreamDestroy(p_stream_));
 
 	CUDA_CHECK(cudaFree(txn_aux_h_->order_id));
 	CUDA_CHECK(cudaFree(txn_aux_h_->neworder_id));
@@ -135,7 +139,73 @@ void LTPGHandle::run(void *gpu_db_handle) {
 			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
 			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
 			tbl_stock_marker_d_, tbl_item_marker_d_);
-		CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+		// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+
+		// LTPG_execute_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
+		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
+		// LTPG_execute_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
+		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
+		//
+		// CUDA_CHECK(cudaStreamSynchronize(n_stream_));
+		// CUDA_CHECK(cudaStreamSynchronize(p_stream_));
+		//
+		// ltpg_validate_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
+		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
+		// ltpg_validate_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
+		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
+		//
+		// CUDA_CHECK(cudaStreamSynchronize(n_stream_));
+		// CUDA_CHECK(cudaStreamSynchronize(p_stream_));
+		//
+		// ltpg_commit_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
+		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
+		// ltpg_commit_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
+		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
+		//
+		// CUDA_CHECK(cudaStreamSynchronize(n_stream_));
+		// CUDA_CHECK(cudaStreamSynchronize(p_stream_));
 	}
 	CUDA_CHECK(cudaMemcpyAsync(&commit_cnt_,&txn_aux_d_->commit_cnt,
 		sizeof(uint32_t),cudaMemcpyDeviceToHost,exec_stream_));
@@ -264,43 +334,47 @@ __global__ void LTPG_execute_kernel(
 				          (SHM_neworder_queries[laneID].no_c_id - 1);
 				ltpg_read_conflict_marker(idx, customer_cm,
 				                          SHM_neworder_queries[laneID].txn_id);
-			} else if (warpID == 6) {
-				// 6. insert order
-				auto idx = (SHM_neworder_queries[laneID].no_w_id - 1) * DIST_PER_WH +
-				           (SHM_neworder_queries[laneID].no_d_id - 1);
-				auto order_id = atomicAdd(&result[0].order_id[idx], 1);
-				order_id = order_id % CUST_PER_DIST;
-				ORDER_Table order{};
-				neworder_results[i + laneID].order = order;
-				neworder_results[i + laneID].order_id = order_id;
-				idx = idx * CUST_PER_DIST + order_id;
-				ltpg_write_conflict_marker(idx, order_cm, SHM_neworder_queries[laneID].txn_id);
-			} else if (warpID == 7) {
-				// 7. insert neworder
-				auto idx = (SHM_neworder_queries[laneID].no_w_id - 1) * DIST_PER_WH +
-				           (SHM_neworder_queries[laneID].no_d_id - 1);
-				auto neworder_id = atomicAdd(&result[0].neworder_id[idx], 1);
-				neworder_id = neworder_id % CUST_PER_DIST;
-				NEWORDER_Table neworder{};
-				neworder_results[i + laneID].neworder = neworder;
-				neworder_results[neworder_id].neworder_id = neworder_id;
-				idx = idx * CUST_PER_DIST + neworder_id;
-				ltpg_write_conflict_marker(idx, neworder_cm, SHM_neworder_queries[laneID].txn_id);
-			} else if (warpID == 8) {
+			}
+			// else if (warpID == 6) {
+			// 	// 6. insert order
+			// 	auto idx = (SHM_neworder_queries[laneID].no_w_id - 1) * DIST_PER_WH +
+			// 	           (SHM_neworder_queries[laneID].no_d_id - 1);
+			// 	auto order_id = atomicAdd(&result[0].order_id[idx], 1);
+			// 	order_id = order_id % CUST_PER_DIST;
+			// 	ORDER_Table order{};
+			// 	neworder_results[i + laneID].order = order;
+			// 	neworder_results[i + laneID].order_id = order_id;
+			// 	idx = idx * CUST_PER_DIST + order_id;
+			// 	ltpg_write_conflict_marker(idx, order_cm, SHM_neworder_queries[laneID].txn_id);
+			// } else if (warpID == 7) {
+			// 	// 7. insert neworder
+			// 	auto idx = (SHM_neworder_queries[laneID].no_w_id - 1) * DIST_PER_WH +
+			// 	           (SHM_neworder_queries[laneID].no_d_id - 1);
+			// 	auto neworder_id = atomicAdd(&result[0].neworder_id[idx], 1);
+			// 	neworder_id = neworder_id % CUST_PER_DIST;
+			// 	NEWORDER_Table neworder{};
+			// 	neworder_results[i + laneID].neworder = neworder;
+			// 	neworder_results[neworder_id].neworder_id = neworder_id;
+			// 	idx = idx * CUST_PER_DIST + neworder_id;
+			// 	ltpg_write_conflict_marker(idx, neworder_cm, SHM_neworder_queries[laneID].txn_id);
+			// }
+			else if (warpID == 8) {
 				// 8. get item
 				for (int j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
 					auto idx = SHM_neworder_queries[laneID].no_i_id[j] - 1;
 					auto i_price = item_table[idx].I_PRICE;
 					neworder_results[i + laneID].s_ytd[j] = SHM_neworder_queries[laneID].no_qty[j] * i_price;
 				}
-			} else if (warpID == 9) {
-				// 9. mark item
-				for (int j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
-					auto idx = SHM_neworder_queries[laneID].no_i_id[j];
-					ltpg_read_conflict_marker(idx, item_cm,
-					                          SHM_neworder_queries[laneID].txn_id);
-				}
-			} else if (warpID == 10) {
+			}
+			// else if (warpID == 9) {
+			// 	// 9. mark item
+			// 	for (int j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
+			// 		auto idx = SHM_neworder_queries[laneID].no_i_id[j];
+			// 		ltpg_read_conflict_marker(idx, item_cm,
+			// 		                          SHM_neworder_queries[laneID].txn_id);
+			// 	}
+			// }
+			else if (warpID == 10) {
 				// 10. get stock
 				for (int j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
 					neworder_results[i + laneID].s_quantity[j] = SHM_neworder_queries[laneID].no_qty[j];
@@ -315,24 +389,25 @@ __global__ void LTPG_execute_kernel(
 					ltpg_write_conflict_marker(idx, stock_cm,
 					                           SHM_neworder_queries[laneID].txn_id);
 				}
-			} else if (warpID == 12) {
-				// 12. insert orderline
-				for (int j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
-					ORDERLINE_Table orderline{};
-					neworder_results[i + laneID].orderline[j] = orderline;
-				}
-			} else if (warpID == 13) {
-				// // 13. mark orderline
-				// auto idx = (SHM_neworder_queries[laneID].no_w_id - 1) * DIST_PER_WH +
-				//            (SHM_neworder_queries[laneID].no_d_id - 1);
-				// auto orderline_id = atomicAdd(&result[0].orderline_id[idx], 15);
-				// for (int j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
-				// 	neworder_results[i + laneID].orderline_id[j] = orderline_id + j;
-				// 	idx = idx * OL_PER_DIST + orderline_id + j;
-				// 	ltpg_write_conflict_marker(idx, orderline_cm,
-				// 	                           SHM_neworder_queries[laneID].txn_id);
-				// }
 			}
+			// else if (warpID == 12) {
+			// 	// 12. insert orderline
+			// 	for (int j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
+			// 		ORDERLINE_Table orderline{};
+			// 		neworder_results[i + laneID].orderline[j] = orderline;
+			// 	}
+			// } else if (warpID == 13) {
+			// 	// // 13. mark orderline
+			// 	// auto idx = (SHM_neworder_queries[laneID].no_w_id - 1) * DIST_PER_WH +
+			// 	//            (SHM_neworder_queries[laneID].no_d_id - 1);
+			// 	// auto orderline_id = atomicAdd(&result[0].orderline_id[idx], 15);
+			// 	// for (int j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
+			// 	// 	neworder_results[i + laneID].orderline_id[j] = orderline_id + j;
+			// 	// 	idx = idx * OL_PER_DIST + orderline_id + j;
+			// 	// 	ltpg_write_conflict_marker(idx, orderline_cm,
+			// 	// 	                           SHM_neworder_queries[laneID].txn_id);
+			// 	// }
+			// }
 		}
 		__syncthreads();
 	}
@@ -409,6 +484,115 @@ __global__ void LTPG_execute_kernel(
 	}
 }
 
+__global__ void LTPG_execute_neworder_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID >= neworder_cnt)return;
+
+	// 0. get warehouse
+	int idx = neworder_queries[thID].no_w_id - 1;
+	neworder_results[thID].w_tax = warehouse_table[idx].W_TAX;
+	// 1. mark warehouse
+	idx = neworder_queries[thID].no_w_id - 1;
+	ltpg_read_conflict_marker(idx, warehouse_cm,
+	                          neworder_queries[thID].txn_id);
+	// 2. get district
+	idx = (neworder_queries[thID].no_w_id - 1) * DIST_PER_WH +
+	      (neworder_queries[thID].no_d_id - 1);
+	neworder_results[thID].d_tax = district_table[idx].D_TAX;
+	// 3. mark district
+	idx = (neworder_queries[thID].no_w_id - 1) * DIST_PER_WH +
+	      (neworder_queries[thID].no_d_id - 1);
+	ltpg_read_conflict_marker(idx, district_cm,
+	                          neworder_queries[thID].txn_id);
+	// 4. get customer
+	idx = ((neworder_queries[thID].no_w_id - 1) * DIST_PER_WH +
+	       (neworder_queries[thID].no_d_id - 1)) * CUST_PER_DIST +
+	      (neworder_queries[thID].no_c_id - 1);
+	neworder_results[thID].c_discount = customer_table[idx].C_DISCOUNT;
+	// 5. mark customer
+	idx = ((neworder_queries[thID].no_w_id - 1) * DIST_PER_WH +
+	       (neworder_queries[thID].no_d_id - 1)) * CUST_PER_DIST +
+	      (neworder_queries[thID].no_c_id - 1);
+	ltpg_read_conflict_marker(idx, customer_cm,
+	                          neworder_queries[thID].txn_id);
+	// 8. get item
+	for (int j = 0; j < neworder_queries[thID].no_ol_cnt; ++j) {
+		idx = neworder_queries[thID].no_i_id[j] - 1;
+		auto i_price = item_table[idx].I_PRICE;
+		neworder_results[thID].s_ytd[j] = neworder_queries[thID].no_qty[j] * i_price;
+		neworder_results[thID].s_quantity[j] = neworder_queries[thID].no_qty[j];
+		neworder_results[thID].s_remote_cnt[j] =
+				neworder_queries[thID].no_s_w_id[j] == neworder_queries[thID].no_w_id;
+		idx = (neworder_queries[thID].no_s_w_id[j] - 1) * MAX_ITEMS +
+		      (neworder_queries[thID].no_i_id[j] - 1);
+		ltpg_write_conflict_marker(idx, stock_cm,
+		                           neworder_queries[thID].txn_id);
+	}
+}
+
+__global__ void LTPG_execute_payment_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID >= payment_cnt)return;
+	auto idx = payment_queries[thID].p_w_id - 1;
+	payment_results[thID].w_ytd = warehouse_table[idx].W_YTD;
+	idx = payment_queries[thID].p_w_id - 1;
+	ltpg_write_conflict_marker(idx, warehouse_cm, payment_queries[thID].txn_id);
+	idx = (payment_queries[thID].p_w_id - 1) * DIST_PER_WH +
+	      (payment_queries[thID].p_d_id - 1);
+	payment_results[thID].d_ytd = district_table[idx].D_YTD;
+	idx = (payment_queries[thID].p_w_id - 1) * DIST_PER_WH +
+	      (payment_queries[thID].p_d_id - 1);
+	ltpg_write_conflict_marker(idx, district_cm, payment_queries[thID].txn_id);
+	// 4. update customer by name
+	uint32_t c_id{0};
+
+	if (payment_queries[thID].p_by_last_name) {
+		c_id = tpcc_payment_customer_find_id(thID, payment_queries,
+		                                     customer_clast_index);
+	} else {
+		c_id = payment_queries[thID].p_c_id;
+	}
+	payment_results[thID].c_id = c_id;
+	idx = ((payment_queries[thID].p_w_id - 1) * DIST_PER_WH +
+	       (payment_queries[thID].p_d_id - 1)) * CUST_PER_DIST + (c_id - 1);
+
+	payment_results[thID].c_balance = payment_queries[thID].p_h_amount;
+	payment_results[thID].c_ytd_payment = payment_queries[thID].p_h_amount;
+	ltpg_write_conflict_marker(idx, customer_cm, payment_queries[thID].txn_id);
+}
+
 __global__ void ltpg_validate_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -462,44 +646,47 @@ __global__ void ltpg_validate_kernel(
 				if (txn_id > w_marked_id) {
 					atomicOr(&neworder_results[i + laneID].raw, 1);
 				}
-			} else if (warpID == 3) {
-				// check neworder war waw
-				auto w_id = SHM_neworder_queries[laneID].no_w_id - 1;
-				auto d_id = SHM_neworder_queries[laneID].no_d_id - 1;
-				auto neworder_id = neworder_results[i + laneID].neworder_id;
-				auto idx = (w_id * DIST_PER_WH + d_id) * CUST_PER_DIST + neworder_id;
-				auto r_marked_id = neworder_cm[idx].r_txn_id_;
-				if (txn_id > r_marked_id) {
-					atomicOr(&neworder_results[i + laneID].war, 1);
-				}
-				auto w_marked_id = neworder_cm[idx].w_txn_id_;
-				if (txn_id > w_marked_id) {
-					atomicOr(&neworder_results[i + laneID].waw, 1);
-				}
-			} else if (warpID == 4) {
-				// check order war waw
-				auto w_id = SHM_neworder_queries[laneID].no_w_id - 1;
-				auto d_id = SHM_neworder_queries[laneID].no_d_id - 1;
-				auto order_id = neworder_results[i + laneID].order_id;
-				auto idx = (w_id * DIST_PER_WH + d_id) * CUST_PER_DIST + order_id;
-				auto r_marked_id = order_cm[idx].r_txn_id_;
-				if (txn_id > r_marked_id) {
-					atomicOr(&neworder_results[i + laneID].war, 1);
-				}
-				auto w_marked_id = order_cm[idx].w_txn_id_;
-				if (txn_id > w_marked_id) {
-					atomicOr(&neworder_results[i + laneID].waw, 1);
-				}
-			} else if (warpID == 5) {
-				// check item raw
-				for (auto j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
-					auto idx = SHM_neworder_queries[laneID].no_i_id[j] - 1;
-					auto w_marked_id = item_cm[idx].w_txn_id_;
-					if (txn_id > w_marked_id) {
-						atomicOr(&neworder_results[i + laneID].raw, 1);
-					}
-				}
-			} else if (warpID == 6) {
+			}
+			// else if (warpID == 3) {
+			// 	// check neworder war waw
+			// 	auto w_id = SHM_neworder_queries[laneID].no_w_id - 1;
+			// 	auto d_id = SHM_neworder_queries[laneID].no_d_id - 1;
+			// 	auto neworder_id = neworder_results[i + laneID].neworder_id;
+			// 	auto idx = (w_id * DIST_PER_WH + d_id) * CUST_PER_DIST + neworder_id;
+			// 	auto r_marked_id = neworder_cm[idx].r_txn_id_;
+			// 	if (txn_id > r_marked_id) {
+			// 		atomicOr(&neworder_results[i + laneID].war, 1);
+			// 	}
+			// 	auto w_marked_id = neworder_cm[idx].w_txn_id_;
+			// 	if (txn_id > w_marked_id) {
+			// 		atomicOr(&neworder_results[i + laneID].waw, 1);
+			// 	}
+			// } else if (warpID == 4) {
+			// 	// check order war waw
+			// 	auto w_id = SHM_neworder_queries[laneID].no_w_id - 1;
+			// 	auto d_id = SHM_neworder_queries[laneID].no_d_id - 1;
+			// 	auto order_id = neworder_results[i + laneID].order_id;
+			// 	auto idx = (w_id * DIST_PER_WH + d_id) * CUST_PER_DIST + order_id;
+			// 	auto r_marked_id = order_cm[idx].r_txn_id_;
+			// 	if (txn_id > r_marked_id) {
+			// 		atomicOr(&neworder_results[i + laneID].war, 1);
+			// 	}
+			// 	auto w_marked_id = order_cm[idx].w_txn_id_;
+			// 	if (txn_id > w_marked_id) {
+			// 		atomicOr(&neworder_results[i + laneID].waw, 1);
+			// 	}
+			// }
+			// else if (warpID == 5) {
+			// 	// check item raw
+			// 	for (auto j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
+			// 		auto idx = SHM_neworder_queries[laneID].no_i_id[j] - 1;
+			// 		auto w_marked_id = item_cm[idx].w_txn_id_;
+			// 		if (txn_id > w_marked_id) {
+			// 			atomicOr(&neworder_results[i + laneID].raw, 1);
+			// 		}
+			// 	}
+			// }
+			else if (warpID == 6) {
 				// check stock war waw
 				for (auto j = 0; j < SHM_neworder_queries[laneID].no_ol_cnt; ++j) {
 					auto s_w_id = SHM_neworder_queries[laneID].no_s_w_id[j] - 1;
@@ -598,6 +785,99 @@ __global__ void ltpg_validate_kernel(
 	}
 }
 
+__global__ void ltpg_validate_neworder_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID >= neworder_cnt)return;
+	auto txn_id = neworder_queries[thID].txn_id;
+	// check warehouse raw
+	auto idx = neworder_queries[thID].no_w_id - 1;
+	auto w_marked_id = warehouse_cm[idx].w_txn_id_;
+	if (txn_id > w_marked_id) {
+		atomicOr(&neworder_results[thID].raw, 1);
+	}
+	// check district raw
+	auto w_id = neworder_queries[thID].no_w_id - 1;
+	auto d_id = neworder_queries[thID].no_d_id - 1;
+	idx = w_id * DIST_PER_WH + d_id;
+	w_marked_id = district_cm[idx].w_txn_id_;
+	if (txn_id > w_marked_id) {
+		atomicOr(&neworder_results[thID].raw, 1);
+	}
+	// check customer raw
+	idx = (neworder_queries[thID].no_w_id - 1) * DIST_PER_WH * CUST_PER_DIST +
+	      (neworder_queries[thID].no_d_id - 1) * CUST_PER_DIST +
+	      (neworder_queries[thID].no_c_id - 1);
+	w_marked_id = customer_cm[idx].w_txn_id_;
+	if (txn_id > w_marked_id) {
+		atomicOr(&neworder_results[thID].raw, 1);
+	}
+	// check stock war waw
+	for (auto j = 0; j < neworder_queries[thID].no_ol_cnt; ++j) {
+		auto s_w_id = neworder_queries[thID].no_s_w_id[j] - 1;
+		auto i_id = neworder_queries[thID].no_i_id[j] - 1;
+		idx = s_w_id * MAX_ITEMS + i_id;
+		auto r_marked_id = stock_cm[idx].r_txn_id_;
+		if (txn_id > r_marked_id) {
+			atomicOr(&neworder_results[thID].war, 1);
+		}
+		w_marked_id = stock_cm[idx].w_txn_id_;
+		if (txn_id > w_marked_id) {
+			atomicOr(&neworder_results[thID].waw, 1);
+		}
+	}
+}
+
+
+__global__ void ltpg_validate_payment_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID >= payment_cnt) return;
+	auto txn_id = payment_queries[thID].txn_id;
+	// check customer war waw
+	auto idx = ((payment_queries[thID].p_w_id - 1) * DIST_PER_WH +
+	            (payment_queries[thID].p_d_id - 1)) * CUST_PER_DIST +
+	           (payment_results[thID].c_id - 1);
+	auto r_marked_id = customer_cm[idx].r_txn_id_;
+	if (txn_id > r_marked_id) {
+		atomicOr(&payment_results[thID].war, 1);
+	}
+	auto w_marked_id = customer_cm[idx].w_txn_id_;
+	if (txn_id > w_marked_id) {
+		atomicOr(&payment_results[thID].waw, 1);
+	}
+}
+
 __global__ void ltpg_commit_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -622,11 +902,16 @@ __global__ void ltpg_commit_kernel(
 		auto war = neworder_results[i].war;
 		auto waw = neworder_results[i].waw;
 
-		if (waw == 0 && (raw == 0 || war == 0)) {
-			atomicAdd(&result[0].commit_cnt, 1);
-		} else {
-			atomicAdd(&result[0].abort_cnt, 1);
-		}
+		auto res = waw == 0 && (raw == 0 || war == 0);
+		auto commit = res ? 1 : 0;
+		auto abort = res ? 0 : 1;
+		atomicAdd(&result[0].commit_cnt, commit);
+		atomicAdd(&result[0].abort_cnt, abort);
+		// if (waw == 0 && (raw == 0 || war == 0)) {
+		// 	atomicAdd(&result[0].commit_cnt, 1);
+		// } else {
+		// 	atomicAdd(&result[0].abort_cnt, 1);
+		// }
 		if (waw == 0 && (raw == 0 || war == 0)) {
 			for (auto j = 0; j < neworder_queries[i].no_ol_cnt; ++j) {
 				auto w_id = neworder_queries[i].no_s_w_id[j] - 1;
@@ -646,11 +931,16 @@ __global__ void ltpg_commit_kernel(
 		auto war = payment_results[i].war;
 		auto waw = payment_results[i].waw;
 
-		if (waw == 0 && (raw == 0 || war == 0)) {
-			atomicAdd(&result[0].commit_cnt, 1);
-		} else {
-			atomicAdd(&result[0].abort_cnt, 1);
-		}
+		auto res = waw == 0 && (raw == 0 || war == 0);
+		auto commit = res ? 1 : 0;
+		auto abort = res ? 0 : 1;
+		atomicAdd(&result[0].commit_cnt, commit);
+		atomicAdd(&result[0].abort_cnt, abort);
+		// if (waw == 0 && (raw == 0 || war == 0)) {
+		// 	atomicAdd(&result[0].commit_cnt, 1);
+		// } else {
+		// 	atomicAdd(&result[0].abort_cnt, 1);
+		// }
 
 		// delay update warehouse and district
 		if (waw == 0 && (raw == 0 || war == 0)) {
@@ -666,4 +956,89 @@ __global__ void ltpg_commit_kernel(
 		}
 	}
 	__syncthreads();
+}
+
+__global__ void ltpg_commit_neworder_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+
+	if (thID >= neworder_cnt) return;
+	auto raw = neworder_results[thID].raw;
+	auto war = neworder_results[thID].war;
+	auto waw = neworder_results[thID].waw;
+
+	auto res = waw == 0 && (raw == 0 || war == 0);
+	auto commit = res ? 1 : 0;
+	auto abort = res ? 0 : 1;
+	atomicAdd(&result[0].commit_cnt, commit);
+	atomicAdd(&result[0].abort_cnt, abort);
+	if (waw == 0 && (raw == 0 || war == 0)) {
+		for (auto j = 0; j < neworder_queries[thID].no_ol_cnt; ++j) {
+			auto w_id = neworder_queries[thID].no_s_w_id[j] - 1;
+			auto i_id = neworder_queries[thID].no_i_id[j] - 1;
+			auto stock_idx = w_id * MAX_ITEMS + i_id;
+			stock_table[stock_idx].S_QUANTITY -= neworder_results[thID].s_quantity[j];
+			stock_table[stock_idx].S_YTD += neworder_results[thID].s_ytd[j];
+			stock_table[stock_idx].S_ORDER_CNT += 1;
+			stock_table[stock_idx].S_REMOTE_CNT += neworder_results[thID].s_remote_cnt[j];
+		}
+	}
+}
+
+__global__ void ltpg_commit_payment_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID >= payment_cnt)return;
+	auto raw = payment_results[thID].raw;
+	auto war = payment_results[thID].war;
+	auto waw = payment_results[thID].waw;
+
+	auto res = waw == 0 && (raw == 0 || war == 0);
+	auto commit = res ? 1 : 0;
+	auto abort = res ? 0 : 1;
+	atomicAdd(&result[0].commit_cnt, commit);
+	atomicAdd(&result[0].abort_cnt, abort);
+
+	// delay update warehouse and district
+	if (waw == 0 && (raw == 0 || war == 0)) {
+		auto h_amount = payment_queries[thID].p_h_amount;
+		auto w_id = payment_queries[thID].p_w_id - 1;
+		atomicAdd(&warehouse_table[w_id].W_YTD, h_amount);
+		auto d_id = payment_queries[thID].p_d_id - 1;
+		atomicAdd(&district_table[w_id * DIST_PER_WH + d_id].D_YTD, h_amount);
+		auto c_id = payment_results[thID].c_id - 1;
+		customer_table[(w_id * DIST_PER_WH + d_id) * CUST_PER_DIST + c_id].C_BALANCE -= h_amount;
+		customer_table[(w_id * DIST_PER_WH + d_id) * CUST_PER_DIST + c_id].C_YTD_PAYMENT += h_amount;
+		customer_table[(w_id * DIST_PER_WH + d_id) * CUST_PER_DIST + c_id].C_PAYMENT_CNT += 1;
+	}
 }

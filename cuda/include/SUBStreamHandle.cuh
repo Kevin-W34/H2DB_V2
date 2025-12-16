@@ -53,19 +53,55 @@ struct alignas(16) SUBStream_Result {
 	uint32_t abort_cnt;
 };
 
-struct alignas(16) SUBStream_table_record {
-	uint32_t cur_offset;
-	uint32_t *query_record;
-	uint32_t *query_txn_id;
-	uint32_t *query_record_out;
-	uint32_t *query_txn_id_out;
-	uint32_t *query_cnt;
-	uint32_t *query_offset;
-	uint32_t *query_mark;
-	uint32_t *query_mark_offset;
-	uint32_t *record_inside_offset;
-	uint32_t *uni_record_id;
-	uint32_t num_uni_records;
+struct alignas(16) SUBStream_customer_update_tuple {
+	double c_balance;
+	double c_ytd_payment;
+	uint64_t c_payment_cnt;
+	__host__ __device__
+	SUBStream_customer_update_tuple() : c_balance(0.0f), c_ytd_payment(0.0f), c_payment_cnt(0) {
+	}
+
+	__host__ __device__
+	SUBStream_customer_update_tuple(double d_balance, double d_ytd_payment, uint64_t d_payment_cnt)
+		: c_balance(d_balance), c_ytd_payment(d_ytd_payment), c_payment_cnt(d_payment_cnt) {
+	}
+
+	__host__ __device__ __forceinline__
+	SUBStream_customer_update_tuple operator+(const SUBStream_customer_update_tuple &other) const {
+		SUBStream_customer_update_tuple sum;
+		sum.c_balance = c_balance + other.c_balance;
+		sum.c_ytd_payment = c_ytd_payment + other.c_ytd_payment;
+		sum.c_payment_cnt = c_payment_cnt + other.c_payment_cnt;
+		return sum;
+	}
+};
+
+struct alignas(16) SUBStream_stock_update_tuple {
+	uint64_t s_qty;
+	uint64_t s_ytd;
+	uint64_t s_order_cnt;
+	uint64_t s_remote_cnt;
+	// 构造函数
+	__host__ __device__
+	SUBStream_stock_update_tuple() : s_qty(0), s_ytd(0.0f), s_order_cnt(0), s_remote_cnt(0) {
+	}
+
+	// 构造函数 - 便于初始化
+	__host__ __device__
+	SUBStream_stock_update_tuple(uint64_t q, uint64_t y, uint64_t o, uint64_t r)
+		: s_qty(q), s_ytd(y), s_order_cnt(o), s_remote_cnt(r) {
+	}
+
+	// 用于 CUB Reduce 的加法重载
+	__host__ __device__ __forceinline__
+	SUBStream_stock_update_tuple operator+(const SUBStream_stock_update_tuple &other) const {
+		SUBStream_stock_update_tuple sum;
+		sum.s_qty = s_qty + other.s_qty;
+		sum.s_ytd = s_ytd + other.s_ytd;
+		sum.s_order_cnt = s_order_cnt + other.s_order_cnt;
+		sum.s_remote_cnt = s_remote_cnt + other.s_remote_cnt;
+		return sum;
+	}
 };
 
 class SUBStreamHandle {
@@ -125,30 +161,31 @@ private:
 	SUBStream_Txn_Aux *txn_aux_h_{nullptr};
 	SUBStream_Txn_Aux *txn_aux_d_{nullptr};
 
-	SUBStream_table_record *tbl_warehouse_record_h_{nullptr};
-	SUBStream_table_record *tbl_district_record_h_{nullptr};
-	SUBStream_table_record *tbl_customer_record_h_{nullptr};
-	SUBStream_table_record *tbl_history_record_h_{nullptr};
-	SUBStream_table_record *tbl_neworder_record_h_{nullptr};
-	SUBStream_table_record *tbl_order_record_h_{nullptr};
-	SUBStream_table_record *tbl_orderline_record_h_{nullptr};
-	SUBStream_table_record *tbl_stock_record_h_{nullptr};
-	SUBStream_table_record *tbl_item_record_h_{nullptr};
+	uint32_t *customer_update_keys_d_{nullptr};
+	uint32_t *customer_update_keys_d_sorted_{nullptr};
+	uint32_t *customer_update_keys_d_uni_{nullptr};
+	SUBStream_customer_update_tuple *customer_update_results_d_{nullptr};
+	SUBStream_customer_update_tuple *customer_update_results_d_sorted_{nullptr};
+	SUBStream_customer_update_tuple *customer_update_results_d_uni_{nullptr};
+	uint32_t *customer_num_runs_d_out_;
 
-	SUBStream_table_record *tbl_warehouse_record_d_{nullptr};
-	SUBStream_table_record *tbl_district_record_d_{nullptr};
-	SUBStream_table_record *tbl_customer_record_d_{nullptr};
-	SUBStream_table_record *tbl_history_record_d_{nullptr};
-	SUBStream_table_record *tbl_neworder_record_d_{nullptr};
-	SUBStream_table_record *tbl_order_record_d_{nullptr};
-	SUBStream_table_record *tbl_orderline_record_d_{nullptr};
-	SUBStream_table_record *tbl_stock_record_d_{nullptr};
-	SUBStream_table_record *tbl_item_record_d_{nullptr};
+	uint32_t *stock_update_keys_d_{nullptr};
+	uint32_t *stock_update_keys_d_sorted_{nullptr};
+	uint32_t *stock_update_keys_d_uni_{nullptr};
+	SUBStream_stock_update_tuple *stock_update_results_d_{nullptr};
+	SUBStream_stock_update_tuple *stock_update_results_d_sorted_{nullptr};
+	SUBStream_stock_update_tuple *stock_update_results_d_uni_{nullptr};
+	uint32_t *stock_num_runs_d_out_;
 
-	void *customer_query_cnt_temp_storage_{nullptr};
-	size_t customer_query_cnt_temp_storage_bytes_ = 0;
-	void *stock_exclusive_sum_temp_storage_{nullptr};
-	size_t stock_exclusive_sum_temp_storage_bytes_ = 0;
+	void *customer_sort_temp_storage_{nullptr};
+	size_t customer_sort_temp_storage_bytes_ = 0;
+	void *stock_sort_temp_storage_{nullptr};
+	size_t stock_sort_temp_storage_bytes_ = 0;
+
+	void *customer_reduce_temp_storage_{nullptr};
+	size_t customer_reduce_temp_storage_bytes_ = 0;
+	void *stock_reduce_temp_storage_{nullptr};
+	size_t stock_reduce_temp_storage_bytes_ = 0;
 
 	void clear_auxiliary_struct();
 
@@ -159,68 +196,38 @@ private:
 	// void ycsb_async_cpu_process(void *ycsb_db);
 };
 
-
-__global__ void SUBStream_prepare_customer_kernel(
+__global__ void flatten_customer_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
-	SUBStream_neworder_result *neworder_result,
-	SUBStream_payment_result *payment_result,
+	SUBStream_neworder_result *neworder_results,
+	SUBStream_payment_result *payment_results,
 	SUBStream_Txn_Aux *txn_aux,
-	SUBStream_table_record *tbl_customer_record,
+	uint32_t *out_keys,
+	SUBStream_customer_update_tuple *out_vals,
 	const CUSTOMER_clast_index *customer_clast_index);
 
-__global__ void SUBStream_prepare_stock_kernel(
+__global__ void flatten_stock_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
-	SUBStream_neworder_result *neworder_result,
-	SUBStream_payment_result *payment_result,
+	SUBStream_neworder_result *neworder_results,
+	SUBStream_payment_result *payment_results,
 	SUBStream_Txn_Aux *txn_aux,
-	SUBStream_table_record *tbl_stock_record,
-	ITEM_Table *item_table,
-	const CUSTOMER_clast_index *customer_clast_index);
+	uint32_t *out_keys,
+	SUBStream_stock_update_tuple *out_vals,
+	ITEM_Table *item_table);
 
-__global__ void SUBStream_compact_value_kernel(
-	const uint32_t *keys,
-	const uint32_t *values,
-	const uint32_t *offsets,
-	const uint32_t *uni_record_offsets,
-	uint32_t *record_inside_offsets,
-	uint32_t *marks,
-	uint32_t num_records,
-	uint32_t *uni_record_id_out,
-	uint32_t *keys_out,
-	uint32_t *values_out,
-	const uint32_t *d_real_count);
-
-struct CustomLessSUBStream {
-	template<typename DataType>
-	__device__ bool operator()(
-		const DataType &lhs, const DataType &rhs) {
-		return lhs < rhs;
-	}
-};
-
-__global__ void SUBStream_execute_customer_kernel(
-	int neworder_cnt, int payment_cnt,
-	TPCC_Neworder_query *neworder_query,
-	TPCC_Payment_query *payment_query,
-	SUBStream_neworder_result *neworder_result,
-	SUBStream_payment_result *payment_result,
-	SUBStream_Txn_Aux *txn_aux,
-	SUBStream_table_record *customer_record,
+__global__ void apply_customer_updates_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	SUBStream_customer_update_tuple *agg_vals,
 	CUSTOMER_Table *customer_table);
 
-
-__global__ void SUBStream_execute_stock_kernel(
-	int neworder_cnt, int payment_cnt,
-	TPCC_Neworder_query *neworder_query,
-	TPCC_Payment_query *payment_query,
-	SUBStream_neworder_result *neworder_result,
-	SUBStream_payment_result *payment_result,
-	SUBStream_Txn_Aux *txn_aux,
-	SUBStream_table_record *stock_record,
+__global__ void apply_stock_updates_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	SUBStream_stock_update_tuple *agg_vals,
 	STOCK_Table *stock_table);
 
 

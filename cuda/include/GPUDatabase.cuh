@@ -88,13 +88,9 @@ __device__ inline int tpcc_payment_customer_find_id(
 	auto c_last_int = txn[idx].p_c_last_int;
 
 	auto c_id_idx = index->c_last_int[(c_w_id * DIST_PER_WH + c_d_id) * 1000 + c_last_int];
-	// if (c_id_idx > CUST_PER_DIST * DIST_PER_WH * 4) {
-	// 	printf("c_id_idx:%d\n", c_id_idx);
-	// }
+
 	auto c_id = index->c_id[c_id_idx];
-	// if (c_id > CUST_PER_DIST) {
-	// 	printf("w_id:%d,d_id:%d,c_id:%d\n", c_w_id, c_d_id, c_id);
-	// }
+
 	return c_id;
 }
 

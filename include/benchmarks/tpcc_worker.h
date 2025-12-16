@@ -157,38 +157,38 @@ protected:
 			return false;
 		}
 
-		// 2. Create NewOrder and Order
-		auto neworder = NEWORDER_Table{
-			.NO_O_ID = o_id,
-			.NO_D_ID = d_id,
-			.NO_W_ID = w_id,
-		};
-		// CONCURRENCY-CONTROL: Insert into NewOrder table
-		// 1. 获取 Table 指针
-		auto neworder_handle = tpcc_db->template get_table<NEWORDER_Table, HeaderPolicy, Table_CHM>("neworder")
-				->insert_handle(MakeNeworderKey(w_id, d_id, o_id));
-		rc = cc_manager_->insert(neworder_handle, neworder);
-		if (rc == RC::ABORT) {
-			return false;
-		}
-
-		auto order = ORDER_Table{
-			.O_ID = o_id,
-			.O_C_ID = c_id,
-			.O_D_ID = d_id,
-			.O_W_ID = w_id,
-			.O_ENTRY_D = static_cast<uint64_t>(time(nullptr)),
-			.O_CARRIER_ID = 0,
-			.O_OL_CNT = static_cast<uint8_t>(ol_cnt),
-			.O_ALL_LOCAL = static_cast<uint8_t>(neworder_query_.no_all_local),
-		};
-		// CONCURRENCY-CONTROL: Insert into Order table
-		auto order_handle = tpcc_db->template get_table<ORDER_Table, HeaderPolicy, Table_CHM>("order")->
-				insert_handle(MakeOrderKey(w_id, d_id, o_id));
-		rc = cc_manager_->insert(order_handle, order);
-		if (rc == RC::ABORT) {
-			return false;
-		}
+		// // 2. Create NewOrder and Order
+		// auto neworder = NEWORDER_Table{
+		// 	.NO_O_ID = o_id,
+		// 	.NO_D_ID = d_id,
+		// 	.NO_W_ID = w_id,
+		// };
+		// // CONCURRENCY-CONTROL: Insert into NewOrder table
+		// // 1. 获取 Table 指针
+		// auto neworder_handle = tpcc_db->template get_table<NEWORDER_Table, HeaderPolicy, Table_CHM>("neworder")
+		// 		->insert_handle(MakeNeworderKey(w_id, d_id, o_id));
+		// rc = cc_manager_->insert(neworder_handle, neworder);
+		// if (rc == RC::ABORT) {
+		// 	return false;
+		// }
+		//
+		// auto order = ORDER_Table{
+		// 	.O_ID = o_id,
+		// 	.O_C_ID = c_id,
+		// 	.O_D_ID = d_id,
+		// 	.O_W_ID = w_id,
+		// 	.O_ENTRY_D = static_cast<uint64_t>(time(nullptr)),
+		// 	.O_CARRIER_ID = 0,
+		// 	.O_OL_CNT = static_cast<uint8_t>(ol_cnt),
+		// 	.O_ALL_LOCAL = static_cast<uint8_t>(neworder_query_.no_all_local),
+		// };
+		// // CONCURRENCY-CONTROL: Insert into Order table
+		// auto order_handle = tpcc_db->template get_table<ORDER_Table, HeaderPolicy, Table_CHM>("order")->
+		// 		insert_handle(MakeOrderKey(w_id, d_id, o_id));
+		// rc = cc_manager_->insert(order_handle, order);
+		// if (rc == RC::ABORT) {
+		// 	return false;
+		// }
 
 		// 3. Process each Order-Line
 		// double total_amount = 0;
@@ -205,6 +205,7 @@ protected:
 			if (rc == RC::ABORT) {
 				return false;
 			}
+			auto i_price = item.I_PRICE;
 
 			// CONCURRENCY-CONTROL: Read and then write on Stock table
 			auto stock_handle = tpcc_db->template get_table<STOCK_Table, HeaderPolicy, Table_CHM>("stock")->
@@ -216,7 +217,7 @@ protected:
 			}
 
 			stock.S_QUANTITY -= ol_qty;
-			stock.S_YTD += ol_qty;
+			stock.S_YTD += ol_qty * i_price;
 			++stock.S_ORDER_CNT;
 			if (ol_s_w_id != w_id) {
 				++stock.S_REMOTE_CNT;
