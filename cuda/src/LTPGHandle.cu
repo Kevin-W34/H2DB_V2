@@ -110,102 +110,103 @@ void LTPGHandle::run(void *gpu_db_handle) {
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 	if (config_.benchmark == TPCC) {
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
-		LTPG_execute_kernel<<<512,512,0,exec_stream_>>>(
-			tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-			tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-			tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-			tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
-			neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
-			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
-			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
-			tbl_stock_marker_d_, tbl_item_marker_d_);
-		// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
-		ltpg_validate_kernel<<<512,512,0,exec_stream_>>>(
-			tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-			tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-			tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-			tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
-			neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
-			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
-			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
-			tbl_stock_marker_d_, tbl_item_marker_d_);
-		// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
-		ltpg_commit_kernel<<<512,512,0,exec_stream_>>>(
-			tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-			tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-			tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-			tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
-			neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
-			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
-			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
-			tbl_stock_marker_d_, tbl_item_marker_d_);
-		// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+		// LTPG_execute_kernel<<<512,512,0,exec_stream_>>>(
+		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
+		// // CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+		// ltpg_validate_kernel<<<512,512,0,exec_stream_>>>(
+		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
+		// // CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+		// ltpg_commit_kernel<<<512,512,0,exec_stream_>>>(
+		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
 
-		// LTPG_execute_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
-		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
-		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
-		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
-		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
-		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
-		// LTPG_execute_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
-		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
-		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
-		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
-		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
-		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
-		//
-		// CUDA_CHECK(cudaStreamSynchronize(n_stream_));
-		// CUDA_CHECK(cudaStreamSynchronize(p_stream_));
-		//
-		// ltpg_validate_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
-		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
-		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
-		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
-		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
-		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
-		// ltpg_validate_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
-		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
-		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
-		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
-		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
-		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
-		//
-		// CUDA_CHECK(cudaStreamSynchronize(n_stream_));
-		// CUDA_CHECK(cudaStreamSynchronize(p_stream_));
-		//
-		// ltpg_commit_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
-		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
-		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
-		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
-		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
-		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
-		// ltpg_commit_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
-		// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-		// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-		// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-		// 	tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
-		// 	neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
-		// 	txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
-		// 	tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
-		// 	tbl_stock_marker_d_, tbl_item_marker_d_);
-		//
-		// CUDA_CHECK(cudaStreamSynchronize(n_stream_));
-		// CUDA_CHECK(cudaStreamSynchronize(p_stream_));
+		LTPG_execute_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
+			tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+			tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+			tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+			tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+			tbl_stock_marker_d_, tbl_item_marker_d_);
+		LTPG_execute_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
+			tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+			tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+			tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+			tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+			tbl_stock_marker_d_, tbl_item_marker_d_);
+
+		CUDA_CHECK(cudaStreamSynchronize(n_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(p_stream_));
+
+		ltpg_validate_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
+			tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+			tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+			tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+			tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+			tbl_stock_marker_d_, tbl_item_marker_d_);
+		ltpg_validate_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
+			tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+			tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+			tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+			tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+			tbl_stock_marker_d_, tbl_item_marker_d_);
+
+		CUDA_CHECK(cudaStreamSynchronize(n_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(p_stream_));
+
+		ltpg_commit_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
+			tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+			tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+			tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+			tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+			tbl_stock_marker_d_, tbl_item_marker_d_);
+		ltpg_commit_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
+			tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+			tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+			tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+			tpcc_db->get_customer_clast_index(), neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_, neworder_results_d_, payment_results_d_,
+			txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
+			tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
+			tbl_stock_marker_d_, tbl_item_marker_d_);
+
+		CUDA_CHECK(cudaStreamSynchronize(n_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(p_stream_));
+	} else if (config_.benchmark == YCSB) {
+	} else {
 	}
 	CUDA_CHECK(cudaMemcpyAsync(&commit_cnt_,&txn_aux_d_->commit_cnt,
 		sizeof(uint32_t),cudaMemcpyDeviceToHost,exec_stream_));
