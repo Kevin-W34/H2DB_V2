@@ -53,6 +53,13 @@ public:
 private:
 	WAREHOUSE_Table *tbl_warehouse_{nullptr};
 	DISTRICT_Table *tbl_district_{nullptr};
+	CUSTOMER_Table *tbl_customer_{nullptr};
+	HISTORY_Table *tbl_history_{nullptr};
+	NEWORDER_Table *tbl_neworder_{nullptr};
+	ORDER_Table *tbl_order_{nullptr};
+	ORDERLINE_Table *tbl_orderline_{nullptr};
+	STOCK_Table *tbl_stock_{nullptr};
+	ITEM_Table *tbl_item_{nullptr};
 
 
 	WAREHOUSE_Table *tbl_warehouse_d_{nullptr};
@@ -74,7 +81,6 @@ private:
 	ITEM_Table *tbl_item_d_{nullptr};
 	size_t tbl_item_size_{0};
 
-	CUSTOMER_Table *tbl_customer_{nullptr};
 	CUSTOMER_clast_index *customer_clast_index_{nullptr};
 	CUSTOMER_clast_index *customer_clast_index_h_{nullptr};
 	CUSTOMER_clast_index *customer_clast_index_d_{nullptr};

@@ -19,6 +19,9 @@ TPCCGPUDatabase::TPCCGPUDatabase(const WorkloadConfig &config)
 	  tbl_item_size_(MAX_ITEMS) {
 	tbl_warehouse_ = new WAREHOUSE_Table[tbl_warehouse_size_];
 	tbl_district_ = new DISTRICT_Table[tbl_district_size_];
+	tbl_customer_ = new CUSTOMER_Table[tbl_customer_size_];
+	tbl_stock_ = new STOCK_Table[tbl_stock_size_];
+	tbl_item_ = new ITEM_Table[tbl_item_size_];
 
 	CUDA_CHECK(cudaMalloc(&tbl_warehouse_d_, tbl_warehouse_size_ * sizeof(WAREHOUSE_Table)));
 	CUDA_CHECK(cudaMalloc(&tbl_district_d_, tbl_district_size_ * sizeof(DISTRICT_Table)));
@@ -40,7 +43,6 @@ TPCCGPUDatabase::TPCCGPUDatabase(const WorkloadConfig &config)
 	CUDA_CHECK(cudaMemset(tbl_stock_d_,0,tbl_stock_size_ * sizeof(STOCK_Table)));
 	CUDA_CHECK(cudaMemset(tbl_item_d_,0,tbl_item_size_ * sizeof(ITEM_Table)));
 
-	tbl_customer_ = new CUSTOMER_Table[tbl_customer_size_];
 
 	CUDA_CHECK(cudaMallocHost(&customer_clast_index_,sizeof(CUSTOMER_clast_index)));
 	CUDA_CHECK(cudaMallocHost(&customer_clast_index_->c_id,sizeof(int)*tbl_customer_size_));
@@ -62,6 +64,9 @@ TPCCGPUDatabase::TPCCGPUDatabase(const WorkloadConfig &config)
 TPCCGPUDatabase::~TPCCGPUDatabase() {
 	delete[]tbl_warehouse_;
 	delete[]tbl_district_;
+	delete[]tbl_customer_;
+	delete[]tbl_stock_;
+	delete[]tbl_item_;
 
 	CUDA_CHECK(cudaFree(tbl_warehouse_d_));
 	CUDA_CHECK(cudaFree(tbl_district_d_));
@@ -101,9 +106,11 @@ void TPCCGPUDatabase::import(const void *export_data, TPCC_SCHEMA type) {
 	} else if (type == TPCC_SCHEMA::ORDER) {
 	} else if (type == TPCC_SCHEMA::ORDERLINE) {
 	} else if (type == TPCC_SCHEMA::STOCK) {
+		std::memcpy(tbl_stock_, export_data, tbl_stock_size_ * sizeof(STOCK_Table));
 		CUDA_CHECK(cudaMemcpy(tbl_stock_d_, export_data,
 			tbl_stock_size_ * sizeof(STOCK_Table), cudaMemcpyHostToDevice));
 	} else if (type == TPCC_SCHEMA::ITEM) {
+		std::memcpy(tbl_item_, export_data, tbl_item_size_ * sizeof(ITEM_Table));
 		CUDA_CHECK(cudaMemcpy(tbl_item_d_, export_data,
 			tbl_item_size_ * sizeof(ITEM_Table), cudaMemcpyHostToDevice));
 	} else {
@@ -164,7 +171,6 @@ void TPCCGPUDatabase::init_clast_index() {
 		sizeof(int)*tbl_customer_size_,cudaMemcpyHostToDevice));
 	CUDA_CHECK(cudaMemcpy(customer_clast_index_h_->c_last_int,customer_clast_index_->c_last_int,
 		sizeof(int)*1000*tbl_district_size_,cudaMemcpyHostToDevice));
-	delete[] tbl_customer_;
 
 	auto stop = std::chrono::high_resolution_clock::now();
 	auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(stop - start).count();

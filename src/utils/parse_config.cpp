@@ -21,13 +21,13 @@ void print_help() {
 WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
-	config.selected_cc = LTPG;
+	config.selected_cc = SUBSTREAM;
 	config.scale_factor = 16;
-	config.num_threads = 1;
+	config.num_threads = 8;
 	config.duration_seconds = 10;
 	config.benchmark = TPCC;
 	config.use_gpu = true;
-	config.batch_size = 16384;
+	config.batch_size = 8192;
 	config.txn_rate = 0.5;
 	config.gpu_device_cnt = 1;
 	config.gpu_device_id[0] = 0;

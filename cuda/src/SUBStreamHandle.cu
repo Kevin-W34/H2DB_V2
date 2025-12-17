@@ -56,6 +56,11 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		batch_size_*sizeof(SUBStream_customer_update_tuple)));
 	CUDA_CHECK(cudaMalloc(&customer_update_results_d_uni_,
 		batch_size_*sizeof(SUBStream_customer_update_tuple)));
+	CUDA_CHECK(cudaMalloc(&customer_counts_d_,
+		batch_size_*sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&customer_offsets_d_,
+		batch_size_*sizeof(uint32_t)));
+
 	CUDA_CHECK(cudaMalloc(&stock_update_keys_d_,neworder_size_*16*sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&stock_update_keys_d_sorted_,neworder_size_*16*sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&stock_update_keys_d_uni_,neworder_size_*16*sizeof(uint32_t)));
@@ -66,6 +71,10 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		neworder_size_*16*sizeof(SUBStream_stock_update_tuple)));
 	CUDA_CHECK(cudaMalloc(&stock_update_results_d_uni_,
 		neworder_size_*16*sizeof(SUBStream_stock_update_tuple)));
+	CUDA_CHECK(cudaMalloc(&stock_counts_d_,
+		neworder_size_*16*sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&stock_offsets_d_,
+		neworder_size_*16*sizeof(uint32_t)));
 
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
@@ -79,18 +88,46 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		stock_update_results_d_, stock_update_results_d_sorted_,
 		neworder_size_ * 16, 0, sizeof(uint32_t) * 8, stock_stream_);
 	CUDA_CHECK(cudaMalloc(&stock_sort_temp_storage_, stock_sort_temp_storage_bytes_));
+
+	// cub::DeviceReduce::ReduceByKey(
+	// 	customer_reduce_temp_storage_, customer_reduce_temp_storage_bytes_,
+	// 	customer_update_keys_d_sorted_, customer_update_keys_d_uni_,
+	// 	customer_update_results_d_sorted_, customer_update_results_d_uni_,
+	// 	customer_num_runs_d_out_, cub::Sum(), batch_size_, customer_stream_);
+	// CUDA_CHECK(cudaMalloc(&customer_reduce_temp_storage_, customer_reduce_temp_storage_bytes_));
+	// cub::DeviceReduce::ReduceByKey(
+	// 	stock_reduce_temp_storage_, stock_reduce_temp_storage_bytes_,
+	// 	stock_update_keys_d_sorted_, stock_update_keys_d_uni_,
+	// 	stock_update_results_d_sorted_, stock_update_results_d_uni_,
+	// 	stock_num_runs_d_out_, cub::Sum(), batch_size_, stock_stream_);
+	// CUDA_CHECK(cudaMalloc(&stock_reduce_temp_storage_, stock_reduce_temp_storage_bytes_));
+
+	cub::ConstantInputIterator<uint32_t> constant_one(1);
 	cub::DeviceReduce::ReduceByKey(
 		customer_reduce_temp_storage_, customer_reduce_temp_storage_bytes_,
 		customer_update_keys_d_sorted_, customer_update_keys_d_uni_,
-		customer_update_results_d_sorted_, customer_update_results_d_uni_,
-		customer_num_runs_d_out_, cub::Sum(), batch_size_, customer_stream_);
+		constant_one, customer_counts_d_, // values_in, values_out
+		customer_num_runs_d_out_,
+		cub::Sum(), batch_size_, customer_stream_);
 	CUDA_CHECK(cudaMalloc(&customer_reduce_temp_storage_, customer_reduce_temp_storage_bytes_));
 	cub::DeviceReduce::ReduceByKey(
 		stock_reduce_temp_storage_, stock_reduce_temp_storage_bytes_,
 		stock_update_keys_d_sorted_, stock_update_keys_d_uni_,
-		stock_update_results_d_sorted_, stock_update_results_d_uni_,
-		stock_num_runs_d_out_, cub::Sum(), batch_size_, stock_stream_);
+		constant_one, stock_counts_d_,
+		stock_num_runs_d_out_,
+		cub::Sum(), neworder_size_ * 16, stock_stream_);
 	CUDA_CHECK(cudaMalloc(&stock_reduce_temp_storage_, stock_reduce_temp_storage_bytes_));
+
+	cub::DeviceScan::ExclusiveSum(
+		customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
+		customer_counts_d_, customer_offsets_d_,
+		batch_size_, customer_stream_);
+	CUDA_CHECK(cudaMalloc(&customer_scan_temp_storage_, customer_scan_temp_storage_bytes_));
+	cub::DeviceScan::ExclusiveSum(
+		stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
+		stock_counts_d_, stock_offsets_d_,
+		neworder_size_ * 16, stock_stream_);
+	CUDA_CHECK(cudaMalloc(&stock_scan_temp_storage_, stock_scan_temp_storage_bytes_));
 
 	clear_auxiliary_struct();
 	PrintGpuMemoryUsage();
@@ -125,6 +162,9 @@ SUBStreamHandle::~SUBStreamHandle() {
 	CUDA_CHECK(cudaFree(customer_update_results_d_sorted_));
 	CUDA_CHECK(cudaFree(customer_update_results_d_uni_));
 	CUDA_CHECK(cudaFree(customer_num_runs_d_out_));
+	CUDA_CHECK(cudaFree(customer_counts_d_));
+	CUDA_CHECK(cudaFree(customer_offsets_d_));
+
 	CUDA_CHECK(cudaFree(stock_update_keys_d_));
 	CUDA_CHECK(cudaFree(stock_update_keys_d_sorted_));
 	CUDA_CHECK(cudaFree(stock_update_keys_d_uni_));
@@ -132,11 +172,15 @@ SUBStreamHandle::~SUBStreamHandle() {
 	CUDA_CHECK(cudaFree(stock_update_results_d_sorted_));
 	CUDA_CHECK(cudaFree(stock_update_results_d_uni_));
 	CUDA_CHECK(cudaFree(stock_num_runs_d_out_));
+	CUDA_CHECK(cudaFree(stock_counts_d_));
+	CUDA_CHECK(cudaFree(stock_offsets_d_));
 
 	CUDA_CHECK(cudaFree(customer_sort_temp_storage_));
 	CUDA_CHECK(cudaFree(stock_sort_temp_storage_));
 	CUDA_CHECK(cudaFree(customer_reduce_temp_storage_));
 	CUDA_CHECK(cudaFree(stock_reduce_temp_storage_));
+	CUDA_CHECK(cudaFree(customer_scan_temp_storage_));
+	CUDA_CHECK(cudaFree(stock_scan_temp_storage_));
 
 	PrintGpuMemoryUsage();
 }
@@ -186,12 +230,21 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 
 		prepare_kernel();
 
-		apply_customer_updates_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+		// apply_customer_updates_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+		// 	customer_num_runs_d_out_, customer_update_keys_d_uni_,
+		// 	customer_update_results_d_uni_, tpcc_db->get_customer());
+		// apply_stock_updates_kernel<<<(neworder_size_ * 16) / 256,256,0,stock_stream_>>>(
+		// 	stock_num_runs_d_out_, stock_update_keys_d_uni_,
+		// 	stock_update_results_d_uni_, tpcc_db->get_stock());
+
+		SUBStream_execute_customer_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
 			customer_num_runs_d_out_, customer_update_keys_d_uni_,
-			customer_update_results_d_uni_, tpcc_db->get_customer());
-		apply_stock_updates_kernel<<<(neworder_size_ * 16) / 256,256,0,stock_stream_>>>(
+			customer_counts_d_, customer_offsets_d_,
+			customer_update_results_d_sorted_, tpcc_db->get_customer());
+		SUBStream_execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
 			stock_num_runs_d_out_, stock_update_keys_d_uni_,
-			stock_update_results_d_uni_, tpcc_db->get_stock());
+			stock_counts_d_, stock_offsets_d_,
+			stock_update_results_d_sorted_, tpcc_db->get_stock());
 
 		tpcc_async_cpu_process(tpcc_db);
 
@@ -239,10 +292,19 @@ void SUBStreamHandle::clear_auxiliary_struct() {
 	// CUDA_CHECK(cudaMemsetAsync(&txn_aux_d_->abort_cnt,0,
 	// 	sizeof(uint32_t),copy_stream_));
 
-	// CUDA_CHECK(cudaMemsetAsync(customer_update_keys_d_,0,
-	// 	batch_size_*sizeof(uint32_t),copy_stream_));
-	// CUDA_CHECK(cudaMemsetAsync(customer_update_results_d_,0,
-	// 	batch_size_*sizeof(SUBStream_customer_update_tuple),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(customer_counts_d_, 0,
+		batch_size_ * sizeof(uint32_t), copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(customer_offsets_d_, 0,
+		batch_size_ * sizeof(uint32_t), copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(customer_num_runs_d_out_, 0,
+		sizeof(uint32_t), copy_stream_));
+
+	CUDA_CHECK(cudaMemsetAsync(stock_counts_d_, 0,
+		neworder_size_ * 16 * sizeof(uint32_t), copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(stock_offsets_d_, 0,
+		neworder_size_ * 16 * sizeof(uint32_t), copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(stock_num_runs_d_out_, 0,
+		sizeof(uint32_t), copy_stream_));
 }
 
 void SUBStreamHandle::prepare_kernel() {
@@ -256,16 +318,40 @@ void SUBStreamHandle::prepare_kernel() {
 		stock_update_keys_d_, stock_update_keys_d_sorted_,
 		stock_update_results_d_, stock_update_results_d_sorted_,
 		neworder_size_ * 16, 0, sizeof(uint32_t) * 8, stock_stream_);
+
+	// cub::DeviceReduce::ReduceByKey(
+	// 	customer_reduce_temp_storage_, customer_reduce_temp_storage_bytes_,
+	// 	customer_update_keys_d_sorted_, customer_update_keys_d_uni_,
+	// 	customer_update_results_d_sorted_, customer_update_results_d_uni_,
+	// 	customer_num_runs_d_out_, cub::Sum(), batch_size_, customer_stream_);
+	// cub::DeviceReduce::ReduceByKey(
+	// 	stock_reduce_temp_storage_, stock_reduce_temp_storage_bytes_,
+	// 	stock_update_keys_d_sorted_, stock_update_keys_d_uni_,
+	// 	stock_update_results_d_sorted_, stock_update_results_d_uni_,
+	// 	stock_num_runs_d_out_, cub::Sum(), neworder_size_ * 16, stock_stream_);
+
+	cub::ConstantInputIterator<uint32_t> constant_one(1);
 	cub::DeviceReduce::ReduceByKey(
 		customer_reduce_temp_storage_, customer_reduce_temp_storage_bytes_,
 		customer_update_keys_d_sorted_, customer_update_keys_d_uni_,
-		customer_update_results_d_sorted_, customer_update_results_d_uni_,
-		customer_num_runs_d_out_, cub::Sum(), batch_size_, customer_stream_);
+		constant_one, customer_counts_d_,
+		customer_num_runs_d_out_,
+		cub::Sum(), batch_size_, customer_stream_);
 	cub::DeviceReduce::ReduceByKey(
 		stock_reduce_temp_storage_, stock_reduce_temp_storage_bytes_,
 		stock_update_keys_d_sorted_, stock_update_keys_d_uni_,
-		stock_update_results_d_sorted_, stock_update_results_d_uni_,
-		stock_num_runs_d_out_, cub::Sum(), neworder_size_ * 16, stock_stream_);
+		constant_one, stock_counts_d_,
+		stock_num_runs_d_out_,
+		cub::Sum(), neworder_size_ * 16, stock_stream_);
+
+	cub::DeviceScan::ExclusiveSum(
+		customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
+		customer_counts_d_, customer_offsets_d_,
+		batch_size_, customer_stream_);
+	cub::DeviceScan::ExclusiveSum(
+		stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
+		stock_counts_d_, stock_offsets_d_,
+		neworder_size_ * 16, stock_stream_);
 }
 
 void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
@@ -415,4 +501,150 @@ __global__ void apply_stock_updates_kernel(
 	stock_table[row_id].S_YTD += delta.s_ytd;
 	stock_table[row_id].S_ORDER_CNT += delta.s_order_cnt;
 	stock_table[row_id].S_REMOTE_CNT += delta.s_remote_cnt;
+}
+
+__global__ void SUBStream_execute_customer_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	uint32_t *counts,
+	uint32_t *offsets,
+	SUBStream_customer_update_tuple *sorted_vals,
+	CUSTOMER_Table *customer_table) {
+	auto thID = blockIdx.x * blockDim.x + threadIdx.x;
+	auto warpGlobalID = thID >> 5;
+	auto laneID = threadIdx.x & 31;
+
+	if (warpGlobalID << 5 >= *num_unique) return;
+
+	uint32_t row_id = 0;
+	uint32_t count = 0;
+	uint32_t offset_start = 0;
+
+	// 每个线程负责一个 unique key
+	if ((warpGlobalID << 5) + laneID < *num_unique) {
+		row_id = unique_keys[(warpGlobalID << 5) + laneID];
+		count = counts[(warpGlobalID << 5) + laneID];
+		offset_start = offsets[(warpGlobalID << 5) + laneID];
+
+		// Fast path: 只有一个更新且 key 有效
+		if (count == 1 && row_id != 0xffffffff) {
+			auto delta = sorted_vals[offset_start];
+			customer_table[row_id].C_BALANCE += delta.c_balance;
+			customer_table[row_id].C_PAYMENT_CNT += delta.c_payment_cnt;
+			customer_table[row_id].C_YTD_PAYMENT += delta.c_ytd_payment;
+		}
+	}
+
+	// 处理热点 (count > 1)
+	cooperative_groups::thread_block_tile<32> warp =
+			cooperative_groups::tiled_partition<32>(cooperative_groups::this_thread_block());
+
+	auto res = warp.ballot(count > 1 && row_id != 0xffffffff);
+
+	while (res > 0) {
+		auto task_rank = __ffs(res) - 1;
+		auto cur_row_id = warp.shfl(row_id, task_rank);
+		auto cur_count = warp.shfl(count, task_rank);
+		auto cur_offset_start = warp.shfl(offset_start, task_rank);
+
+		double agg_balance = 0.0;
+		double agg_ytd = 0.0;
+		uint64_t agg_payment_cnt = 0;
+
+		// Warp 协作读取并本地聚合
+		for (int i = laneID; i < cur_count; i += 32) {
+			auto val = sorted_vals[cur_offset_start + i];
+			agg_balance += val.c_balance;
+			agg_ytd += val.c_ytd_payment;
+			agg_payment_cnt += val.c_payment_cnt;
+		}
+
+		// Warp 内归约 (Shuffle Down)
+		for (int offset = 16; offset > 0; offset /= 2) {
+			agg_balance += warp.shfl_down(agg_balance, offset);
+			agg_ytd += warp.shfl_down(agg_ytd, offset);
+			agg_payment_cnt += warp.shfl_down(agg_payment_cnt, offset);
+		}
+
+		if (laneID == 0) {
+			customer_table[cur_row_id].C_BALANCE += agg_balance;
+			customer_table[cur_row_id].C_YTD_PAYMENT += agg_ytd;
+			customer_table[cur_row_id].C_PAYMENT_CNT += agg_payment_cnt;
+		}
+
+		res &= ~(1u << task_rank);
+	}
+}
+
+__global__ void SUBStream_execute_stock_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	uint32_t *counts,
+	uint32_t *offsets,
+	SUBStream_stock_update_tuple *sorted_vals,
+	STOCK_Table *stock_table) {
+	auto thID = blockIdx.x * blockDim.x + threadIdx.x;
+	auto warpGlobalID = thID >> 5;
+	auto laneID = threadIdx.x & 31;
+
+	if (warpGlobalID << 5 >= *num_unique) return;
+
+	uint32_t row_id = 0;
+	uint32_t count = 0;
+	uint32_t offset_start = 0;
+
+	if ((warpGlobalID << 5) + laneID < *num_unique) {
+		row_id = unique_keys[(warpGlobalID << 5) + laneID];
+		count = counts[(warpGlobalID << 5) + laneID];
+		offset_start = offsets[(warpGlobalID << 5) + laneID];
+
+		if (count == 1 && row_id != 0xffffffff) {
+			auto delta = sorted_vals[offset_start];
+			stock_table[row_id].S_QUANTITY += delta.s_qty;
+			stock_table[row_id].S_YTD += delta.s_ytd;
+			stock_table[row_id].S_ORDER_CNT += delta.s_order_cnt;
+			stock_table[row_id].S_REMOTE_CNT += delta.s_remote_cnt;
+		}
+	}
+
+	cooperative_groups::thread_block_tile<32> warp =
+			cooperative_groups::tiled_partition<32>(cooperative_groups::this_thread_block());
+
+	auto res = warp.ballot(count > 1 && row_id != 0xffffffff);
+
+	while (res > 0) {
+		auto task_rank = __ffs(res) - 1;
+		auto cur_row_id = warp.shfl(row_id, task_rank);
+		auto cur_count = warp.shfl(count, task_rank);
+		auto cur_offset_start = warp.shfl(offset_start, task_rank);
+
+		uint64_t agg_qty = 0;
+		uint64_t agg_ytd = 0;
+		uint64_t agg_order_cnt = 0;
+		uint64_t agg_remote_cnt = 0;
+
+		for (int i = laneID; i < cur_count; i += 32) {
+			auto val = sorted_vals[cur_offset_start + i];
+			agg_qty += val.s_qty;
+			agg_ytd += val.s_ytd;
+			agg_order_cnt += val.s_order_cnt;
+			agg_remote_cnt += val.s_remote_cnt;
+		}
+
+		for (int offset = 16; offset > 0; offset /= 2) {
+			agg_qty += warp.shfl_down(agg_qty, offset);
+			agg_ytd += warp.shfl_down(agg_ytd, offset);
+			agg_order_cnt += warp.shfl_down(agg_order_cnt, offset);
+			agg_remote_cnt += warp.shfl_down(agg_remote_cnt, offset);
+		}
+
+		if (laneID == 0) {
+			stock_table[cur_row_id].S_QUANTITY += agg_qty;
+			stock_table[cur_row_id].S_YTD += agg_ytd;
+			stock_table[cur_row_id].S_ORDER_CNT += agg_order_cnt;
+			stock_table[cur_row_id].S_REMOTE_CNT += agg_remote_cnt;
+		}
+
+		res &= ~(1u << task_rank);
+	}
 }

@@ -167,7 +167,9 @@ private:
 	SUBStream_customer_update_tuple *customer_update_results_d_{nullptr};
 	SUBStream_customer_update_tuple *customer_update_results_d_sorted_{nullptr};
 	SUBStream_customer_update_tuple *customer_update_results_d_uni_{nullptr};
-	uint32_t *customer_num_runs_d_out_;
+	uint32_t *customer_num_runs_d_out_{nullptr};
+	uint32_t *customer_counts_d_{nullptr};
+	uint32_t *customer_offsets_d_{nullptr};
 
 	uint32_t *stock_update_keys_d_{nullptr};
 	uint32_t *stock_update_keys_d_sorted_{nullptr};
@@ -175,7 +177,9 @@ private:
 	SUBStream_stock_update_tuple *stock_update_results_d_{nullptr};
 	SUBStream_stock_update_tuple *stock_update_results_d_sorted_{nullptr};
 	SUBStream_stock_update_tuple *stock_update_results_d_uni_{nullptr};
-	uint32_t *stock_num_runs_d_out_;
+	uint32_t *stock_num_runs_d_out_{nullptr};
+	uint32_t *stock_counts_d_{nullptr};
+	uint32_t *stock_offsets_d_{nullptr};
 
 	void *customer_sort_temp_storage_{nullptr};
 	size_t customer_sort_temp_storage_bytes_ = 0;
@@ -186,6 +190,11 @@ private:
 	size_t customer_reduce_temp_storage_bytes_ = 0;
 	void *stock_reduce_temp_storage_{nullptr};
 	size_t stock_reduce_temp_storage_bytes_ = 0;
+
+	void *customer_scan_temp_storage_{nullptr};
+	size_t customer_scan_temp_storage_bytes_ = 0;
+	void *stock_scan_temp_storage_{nullptr};
+	size_t stock_scan_temp_storage_bytes_ = 0;
 
 	void clear_auxiliary_struct();
 
@@ -230,5 +239,21 @@ __global__ void apply_stock_updates_kernel(
 	SUBStream_stock_update_tuple *agg_vals,
 	STOCK_Table *stock_table);
 
+__global__ void SUBStream_execute_customer_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	uint32_t *counts,
+	uint32_t *offsets,
+	SUBStream_customer_update_tuple *sorted_customer_vals,
+	CUSTOMER_Table *customer_table);
+
+
+__global__ void SUBStream_execute_stock_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	uint32_t *counts,
+	uint32_t *offsets,
+	SUBStream_stock_update_tuple *sorted_stock_vals,
+	STOCK_Table *stock_table);
 
 #endif //SUBSTREAMHANDLE_CUH
