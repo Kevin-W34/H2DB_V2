@@ -27,7 +27,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	config.duration_seconds = 10;
 	config.benchmark = TPCC;
 	config.use_gpu = true;
-	config.batch_size = 8192;
+	config.batch_size = 16384;
 	config.txn_rate = 0.5;
 	config.gpu_device_cnt = 1;
 	config.gpu_device_id[0] = 0;

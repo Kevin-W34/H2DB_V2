@@ -74,8 +74,17 @@ private:
 	WorkloadConfig config_;
 	cudaStream_t copy_stream_;
 	cudaStream_t exec_stream_;
+
 	cudaStream_t n_stream_;
 	cudaStream_t p_stream_;
+
+	cudaStream_t w_n_stream_;
+	cudaStream_t d_n_stream_;
+	cudaStream_t c_n_stream_;
+	cudaStream_t s_n_stream_;
+	cudaStream_t w_p_stream_;
+	cudaStream_t d_p_stream_;
+	cudaStream_t c_p_stream_;
 
 	uint32_t batch_size_{0};
 	uint32_t neworder_size_{0};
@@ -151,7 +160,7 @@ __global__ void LTPG_execute_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
-__global__ void LTPG_execute_neworder_kernel(
+__global__ void LTPG_execute_neworder_warehouse_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
@@ -169,7 +178,97 @@ __global__ void LTPG_execute_neworder_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
-__global__ void LTPG_execute_payment_kernel(
+__global__ void LTPG_execute_neworder_district_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm);
+
+__global__ void LTPG_execute_neworder_customer_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm);
+
+__global__ void LTPG_execute_neworder_stock_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm);
+
+__global__ void LTPG_execute_payment_warehouse_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm);
+
+__global__ void LTPG_execute_payment_district_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm);
+
+__global__ void LTPG_execute_payment_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
@@ -205,7 +304,7 @@ __global__ void ltpg_validate_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
-__global__ void ltpg_validate_neworder_kernel(
+__global__ void ltpg_validate_neworder_warehouse_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
@@ -223,7 +322,61 @@ __global__ void ltpg_validate_neworder_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
-__global__ void ltpg_validate_payment_kernel(
+__global__ void ltpg_validate_neworder_district_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm);
+
+__global__ void ltpg_validate_neworder_customer_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm);
+
+__global__ void ltpg_validate_neworder_stock_kernel(
+	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
+	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
+	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
+	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
+	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_queries,
+	TPCC_Payment_query *payment_queries,
+	LTPG_neworder_result *neworder_results,
+	LTPG_payment_result *payment_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *warehouse_cm, LTPG_Conflict_Marker *district_cm,
+	LTPG_Conflict_Marker *customer_cm, LTPG_Conflict_Marker *history_cm,
+	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
+	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
+	LTPG_Conflict_Marker *item_cm);
+
+__global__ void ltpg_validate_payment_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
