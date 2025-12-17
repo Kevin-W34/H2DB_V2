@@ -19,9 +19,10 @@ enum CCProtocol {
 	WOUND_WAIT,
 	LTPG,
 	GACCO,
+	EPIC,
 	SUB,
 	SUBSTREAM,
-	THEO
+	THEO,
 };
 
 #endif //CC_CONFIG_H

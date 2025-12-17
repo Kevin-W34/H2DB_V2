@@ -7,7 +7,7 @@
 int main(int argc, char **argv) {
 	// test_table_and_row();
 	//
-	run_cub_sum_test();
+	// run_cub_sum_test();
 
 	test_tpcc(parse_config(argc, argv));
 

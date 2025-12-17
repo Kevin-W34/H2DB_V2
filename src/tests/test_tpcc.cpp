@@ -49,6 +49,9 @@ void test_tpcc(const WorkloadConfig &config) {
 			} else if (config.selected_cc == SUBSTREAM) {
 				run_gpu_tpcc<SUBStreamHeader>(config);
 				std::cout << "CC Mode is SUBStream" << std::endl;
+			} else if (config.selected_cc == EPIC) {
+				run_gpu_tpcc<EPICHeader>(config);
+				std::cout << "CC Mode is EPIC" << std::endl;
 			} else if (config.selected_cc == THEO) {
 				run_gpu_tpcc<THEOHeader>(config);
 				std::cout << "CC Mode is THEO" << std::endl;

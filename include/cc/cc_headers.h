@@ -222,6 +222,30 @@ struct alignas(16) SUBStreamHeader {
 	}
 };
 
+struct alignas(16) EPICHeader {
+	// 使用 atomic 保证标记操作的线程可见性
+	std::atomic<bool> tombstone_{false};
+
+	void reset() {
+		tombstone_.store(false, std::memory_order_relaxed);
+	}
+
+	void lock() {
+	}
+
+	void unlock() {
+	}
+
+	// 统一接口：标记删除
+	void mark_deleted() {
+		tombstone_.store(true, std::memory_order_release);
+	}
+
+	// 统一接口：检查是否已删除
+	bool is_deleted() const {
+		return tombstone_.load(std::memory_order_acquire);
+	}
+};
 
 struct alignas(16) THEOHeader {
 	// 使用 atomic 保证标记操作的线程可见性
