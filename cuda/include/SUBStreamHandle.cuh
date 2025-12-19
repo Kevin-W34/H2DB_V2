@@ -23,18 +23,11 @@ struct alignas(16) SUBStream_neworder_result {
 	double w_tax;
 	double d_tax;
 	uint64_t c_discount;
-	ORDER_Table order;
-	uint32_t order_id;
-	NEWORDER_Table neworder;
-	uint32_t neworder_id;
 	uint64_t i_price[MAX_OL_CNT];
 	uint32_t s_offset[MAX_OL_CNT];
 	uint64_t s_quantity[MAX_OL_CNT];
 	uint64_t s_ytd[MAX_OL_CNT];
 	uint64_t s_remote_cnt[MAX_OL_CNT];
-	ORDERLINE_Table orderline[MAX_OL_CNT];
-	uint32_t orderline_id[MAX_OL_CNT];
-	uint32_t raw, war, waw;
 };
 
 struct alignas(16) SUBStream_payment_result {
@@ -43,8 +36,6 @@ struct alignas(16) SUBStream_payment_result {
 	double c_balance;
 	double c_ytd_payment;
 	uint32_t c_id;
-	uint32_t history_id;
-	uint32_t raw, war, waw;
 };
 
 

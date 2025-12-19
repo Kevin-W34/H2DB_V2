@@ -59,35 +59,43 @@ EPICHandle::EPICHandle(const WorkloadConfig &config)
 
 	CUDA_CHECK(cudaMalloc(&warehouse_flag_d_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&warehouse_writes_before_d_,batch_size_ * sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&warehouse_writes_after_d_,batch_size_ * sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&warehouse_writes_glb_offset_d_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&warehouse_keys_d_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&warehouse_keys_d_sorted_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&warehouse_versions_d_,batch_size_ * sizeof(EPIC_warehouse_version)));
 	CUDA_CHECK(cudaMalloc(&warehouse_versions_d_sorted_,batch_size_ * sizeof(EPIC_warehouse_version)));
+	CUDA_CHECK(cudaMalloc(&warehouse_scratchpad_d_,batch_size_ * sizeof(EPIC_warehouse_scratchpad)));
+	CUDA_CHECK(cudaMalloc(&warehouse_access_plan_d_,batch_size_ * sizeof(EPIC_Access_Plan)));
 
 	CUDA_CHECK(cudaMalloc(&district_flag_d_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&district_writes_before_d_,batch_size_ * sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&district_writes_after_d_,batch_size_ * sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&district_writes_glb_offset_d_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&district_keys_d_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&district_keys_d_sorted_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&district_versions_d_,batch_size_ * sizeof(EPIC_district_version)));
 	CUDA_CHECK(cudaMalloc(&district_versions_d_sorted_,batch_size_ * sizeof(EPIC_district_version)));
+	CUDA_CHECK(cudaMalloc(&district_scratchpad_d_,batch_size_ * sizeof(EPIC_district_scratchpad)));
+	CUDA_CHECK(cudaMalloc(&district_access_plan_d_,batch_size_ * sizeof(EPIC_Access_Plan)));
 
 	CUDA_CHECK(cudaMalloc(&customer_flag_d_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&customer_writes_before_d_,batch_size_ * sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&customer_writes_after_d_,batch_size_ * sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&customer_writes_glb_offset_d_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&customer_keys_d_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&customer_keys_d_sorted_,batch_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&customer_versions_d_,batch_size_ * sizeof(EPIC_customer_version)));
 	CUDA_CHECK(cudaMalloc(&customer_versions_d_sorted_,batch_size_ * sizeof(EPIC_customer_version)));
+	CUDA_CHECK(cudaMalloc(&customer_scratchpad_d_,batch_size_ * sizeof(EPIC_customer_scratchpad)));
+	CUDA_CHECK(cudaMalloc(&customer_access_plan_d_,batch_size_*sizeof(EPIC_Access_Plan)));
 
 	CUDA_CHECK(cudaMalloc(&stock_flag_d_,neworder_size_*16 * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&stock_writes_before_d_,neworder_size_*16 * sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&stock_writes_after_d_,neworder_size_*16 * sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&stock_writes_glb_offset_d_,neworder_size_*16 * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&stock_keys_d_,neworder_size_*16 * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&stock_keys_d_sorted_,neworder_size_*16 * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&stock_versions_d_,neworder_size_*16 * sizeof(EPIC_stock_version)));
 	CUDA_CHECK(cudaMalloc(&stock_versions_d_sorted_,neworder_size_*16 * sizeof(EPIC_stock_version)));
+	CUDA_CHECK(cudaMalloc(&stock_scratchpad_d_,neworder_size_*16 * sizeof(EPIC_stock_scratchpad)));
+	CUDA_CHECK(cudaMalloc(&stock_access_plan_d_,neworder_size_*16 * sizeof(EPIC_Access_Plan)));
 
 
 	cub::DeviceRadixSort::SortPairs(
@@ -115,25 +123,56 @@ EPICHandle::EPICHandle(const WorkloadConfig &config)
 		neworder_size_ * 16, 0, sizeof(uint32_t) * 8, stock_stream_);
 	CUDA_CHECK(cudaMalloc(&stock_sort_temp_storage_,stock_sort_temp_storage_bytes_));
 
-	cub::DeviceScan::InclusiveSumByKey(
-		warehouse_scan_temp_storage_, warehouse_scan_temp_storage_bytes_,
+	size_t bytes_1 = 0;
+	size_t bytes_2 = 0;
+	cub::DeviceScan::ExclusiveSumByKey(
+		nullptr, bytes_1,
 		warehouse_keys_d_, warehouse_flag_d_, warehouse_writes_before_d_,
 		batch_size_, cub::Equality(), warehouse_stream_);
+	cub::DeviceScan::ExclusiveSum(
+		nullptr, bytes_2,
+		warehouse_flag_d_, warehouse_writes_glb_offset_d_,
+		batch_size_, warehouse_stream_);
+	warehouse_scan_temp_storage_bytes_ = std::max(bytes_1, bytes_2);
 	CUDA_CHECK(cudaMalloc(&warehouse_scan_temp_storage_,warehouse_scan_temp_storage_bytes_));
-	cub::DeviceScan::InclusiveSumByKey(
-		district_scan_temp_storage_, district_scan_temp_storage_bytes_,
+
+	bytes_1 = 0;
+	bytes_2 = 0;
+	cub::DeviceScan::ExclusiveSumByKey(
+		nullptr, district_scan_temp_storage_bytes_,
 		district_keys_d_, district_flag_d_, district_writes_before_d_,
 		batch_size_, cub::Equality(), district_stream_);
+	cub::DeviceScan::ExclusiveSum(
+		nullptr, district_scan_temp_storage_bytes_,
+		district_flag_d_, district_writes_glb_offset_d_,
+		batch_size_, district_stream_);
+	district_scan_temp_storage_bytes_ = std::max(bytes_1, bytes_2);
 	CUDA_CHECK(cudaMalloc(&district_scan_temp_storage_,district_scan_temp_storage_bytes_));
-	cub::DeviceScan::InclusiveSumByKey(
-		customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
+
+	bytes_1 = 0;
+	bytes_2 = 0;
+	cub::DeviceScan::ExclusiveSumByKey(
+		nullptr, customer_scan_temp_storage_bytes_,
 		customer_keys_d_, customer_flag_d_, customer_writes_before_d_,
 		batch_size_, cub::Equality(), customer_stream_);
+	cub::DeviceScan::ExclusiveSum(
+		nullptr, customer_scan_temp_storage_bytes_,
+		customer_flag_d_, customer_writes_glb_offset_d_,
+		batch_size_, customer_stream_);
+	customer_scan_temp_storage_bytes_ = std::max(bytes_1, bytes_2);
 	CUDA_CHECK(cudaMalloc(&customer_scan_temp_storage_,customer_scan_temp_storage_bytes_));
-	cub::DeviceScan::InclusiveSumByKey(
-		stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
+
+	bytes_1 = 0;
+	bytes_2 = 0;
+	cub::DeviceScan::ExclusiveSumByKey(
+		nullptr, stock_scan_temp_storage_bytes_,
 		stock_keys_d_, stock_flag_d_, stock_writes_before_d_,
 		neworder_size_ * 16, cub::Equality(), stock_stream_);
+	cub::DeviceScan::ExclusiveSum(
+		nullptr, stock_scan_temp_storage_bytes_,
+		stock_flag_d_, stock_writes_glb_offset_d_,
+		neworder_size_ * 16, stock_stream_);
+	stock_scan_temp_storage_bytes_ = std::max(bytes_1, bytes_2);
 	CUDA_CHECK(cudaMalloc(&stock_scan_temp_storage_,stock_scan_temp_storage_bytes_));
 
 
@@ -176,35 +215,43 @@ EPICHandle::~EPICHandle() {
 
 	CUDA_CHECK(cudaFree(warehouse_flag_d_));
 	CUDA_CHECK(cudaFree(warehouse_writes_before_d_));
-	CUDA_CHECK(cudaFree(warehouse_writes_after_d_));
+	CUDA_CHECK(cudaFree(warehouse_writes_glb_offset_d_));
 	CUDA_CHECK(cudaFree(warehouse_keys_d_));
 	CUDA_CHECK(cudaFree(warehouse_keys_d_sorted_));
 	CUDA_CHECK(cudaFree(warehouse_versions_d_));
 	CUDA_CHECK(cudaFree(warehouse_versions_d_sorted_));
+	CUDA_CHECK(cudaFree(warehouse_scratchpad_d_));
+	CUDA_CHECK(cudaFree(warehouse_access_plan_d_));
 
 	CUDA_CHECK(cudaFree(district_flag_d_));
 	CUDA_CHECK(cudaFree(district_writes_before_d_));
-	CUDA_CHECK(cudaFree(district_writes_after_d_));
+	CUDA_CHECK(cudaFree(district_writes_glb_offset_d_));
 	CUDA_CHECK(cudaFree(district_keys_d_));
 	CUDA_CHECK(cudaFree(district_keys_d_sorted_));
 	CUDA_CHECK(cudaFree(district_versions_d_));
 	CUDA_CHECK(cudaFree(district_versions_d_sorted_));
+	CUDA_CHECK(cudaFree(district_scratchpad_d_));
+	CUDA_CHECK(cudaFree(district_access_plan_d_));
 
 	CUDA_CHECK(cudaFree(customer_flag_d_));
 	CUDA_CHECK(cudaFree(customer_writes_before_d_));
-	CUDA_CHECK(cudaFree(customer_writes_after_d_));
+	CUDA_CHECK(cudaFree(customer_writes_glb_offset_d_));
 	CUDA_CHECK(cudaFree(customer_keys_d_));
 	CUDA_CHECK(cudaFree(customer_keys_d_sorted_));
 	CUDA_CHECK(cudaFree(customer_versions_d_));
 	CUDA_CHECK(cudaFree(customer_versions_d_sorted_));
+	CUDA_CHECK(cudaFree(customer_scratchpad_d_));
+	CUDA_CHECK(cudaFree(customer_access_plan_d_));
 
 	CUDA_CHECK(cudaFree(stock_flag_d_));
 	CUDA_CHECK(cudaFree(stock_writes_before_d_));
-	CUDA_CHECK(cudaFree(stock_writes_after_d_));
+	CUDA_CHECK(cudaFree(stock_writes_glb_offset_d_));
 	CUDA_CHECK(cudaFree(stock_keys_d_));
 	CUDA_CHECK(cudaFree(stock_keys_d_sorted_));
 	CUDA_CHECK(cudaFree(stock_versions_d_));
 	CUDA_CHECK(cudaFree(stock_versions_d_sorted_));
+	CUDA_CHECK(cudaFree(stock_scratchpad_d_));
+	CUDA_CHECK(cudaFree(stock_access_plan_d_));
 
 	CUDA_CHECK(cudaFree(warehouse_sort_temp_storage_));
 	CUDA_CHECK(cudaFree(district_sort_temp_storage_));
@@ -296,6 +343,32 @@ void EPICHandle::run(void *gpu_db_handle) {
 
 		prepare_kernel();
 
+		execute_warehouse_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+			neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_,
+			neworder_results_d_, payment_results_d_,
+			warehouse_versions_d_sorted_, warehouse_scratchpad_d_,
+			warehouse_access_plan_d_, warehouse_keys_d_sorted_, tpcc_db->get_warehouse());
+		execute_district_kernel<<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
+			neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_,
+			neworder_results_d_, payment_results_d_,
+			district_versions_d_sorted_, district_scratchpad_d_,
+			district_access_plan_d_, district_keys_d_sorted_, tpcc_db->get_district());
+		execute_customer_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+			neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_,
+			neworder_results_d_, payment_results_d_,
+			customer_versions_d_sorted_, customer_scratchpad_d_,
+			customer_access_plan_d_, customer_keys_d_sorted_, tpcc_db->get_customer());
+		execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+			neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_,
+			neworder_results_d_, payment_results_d_,
+			stock_versions_d_sorted_, stock_scratchpad_d_,
+			stock_access_plan_d_, stock_keys_d_sorted_, tpcc_db->get_stock());
+
+
 		CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(district_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
@@ -341,6 +414,17 @@ void EPICHandle::clear_auxiliary_struct() {
 	// 	sizeof(uint32_t),copy_stream_));
 	// CUDA_CHECK(cudaMemsetAsync(&txn_aux_d_->abort_cnt,0,
 	// 	sizeof(uint32_t),copy_stream_));
+
+	CUDA_CHECK(cudaMemsetAsync(warehouse_flag_d_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(warehouse_keys_d_sorted_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(warehouse_writes_before_d_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(warehouse_writes_glb_offset_d_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(warehouse_versions_d_sorted_,0,
+		batch_size_*sizeof(EPIC_warehouse_version),copy_stream_));
 }
 
 void EPICHandle::prepare_kernel() {
@@ -365,26 +449,159 @@ void EPICHandle::prepare_kernel() {
 		stock_versions_d_, stock_versions_d_sorted_,
 		neworder_size_ * 16, 0, sizeof(uint32_t) * 8, stock_stream_);
 
-	cub::DeviceScan::InclusiveSumByKey(
+	extract_sorted_flags_kernel<<<(batch_size_ + 255) / 256, 256, 0, warehouse_stream_>>>(
+		batch_size_, warehouse_versions_d_sorted_, warehouse_flag_d_);
+	extract_sorted_flags_kernel<<<(batch_size_ + 255) / 256, 256, 0, district_stream_>>>(
+		batch_size_, district_versions_d_sorted_, district_flag_d_);
+	extract_sorted_flags_kernel<<<(batch_size_ + 255) / 256, 256, 0, customer_stream_>>>(
+		batch_size_, customer_versions_d_sorted_, customer_flag_d_);
+	extract_sorted_flags_kernel<<<(neworder_size_ * 16 + 255) / 256, 256, 0, stock_stream_>>>(
+		neworder_size_ * 16, stock_versions_d_sorted_, stock_flag_d_);
+
+	cub::DeviceScan::ExclusiveSumByKey(
 		warehouse_scan_temp_storage_, warehouse_scan_temp_storage_bytes_,
-		warehouse_keys_d_, warehouse_flag_d_, warehouse_writes_before_d_,
+		warehouse_keys_d_sorted_, warehouse_flag_d_, warehouse_writes_before_d_,
 		batch_size_, cub::Equality(), warehouse_stream_);
-	cub::DeviceScan::InclusiveSumByKey(
+	cub::DeviceScan::ExclusiveSumByKey(
 		district_scan_temp_storage_, district_scan_temp_storage_bytes_,
-		district_keys_d_, district_flag_d_, district_writes_before_d_,
+		district_keys_d_sorted_, district_flag_d_, district_writes_before_d_,
 		batch_size_, cub::Equality(), district_stream_);
-	cub::DeviceScan::InclusiveSumByKey(
+	cub::DeviceScan::ExclusiveSumByKey(
 		customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
-		customer_keys_d_, customer_flag_d_, customer_writes_before_d_,
+		customer_keys_d_sorted_, customer_flag_d_, customer_writes_before_d_,
 		batch_size_, cub::Equality(), customer_stream_);
-	cub::DeviceScan::InclusiveSumByKey(
+	cub::DeviceScan::ExclusiveSumByKey(
 		stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
-		stock_keys_d_, stock_flag_d_, stock_writes_before_d_,
+		stock_keys_d_sorted_, stock_flag_d_, stock_writes_before_d_,
 		neworder_size_ * 16, cub::Equality(), stock_stream_);
+
+	cub::DeviceScan::ExclusiveSum(
+		warehouse_scan_temp_storage_, warehouse_scan_temp_storage_bytes_,
+		warehouse_flag_d_, warehouse_writes_glb_offset_d_,
+		batch_size_, warehouse_stream_);
+	cub::DeviceScan::ExclusiveSum(
+		district_scan_temp_storage_, district_scan_temp_storage_bytes_,
+		district_flag_d_, district_writes_glb_offset_d_,
+		batch_size_, district_stream_);
+	cub::DeviceScan::ExclusiveSum(
+		customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
+		customer_flag_d_, customer_writes_glb_offset_d_,
+		batch_size_, customer_stream_);
+	cub::DeviceScan::ExclusiveSum(
+		stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
+		stock_flag_d_, stock_writes_glb_offset_d_,
+		neworder_size_ * 16, stock_stream_);
+
+	generate_warehouse_plan_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+		batch_size_, warehouse_flag_d_, warehouse_writes_before_d_,
+		warehouse_writes_glb_offset_d_, warehouse_keys_d_sorted_,
+		warehouse_versions_d_sorted_, warehouse_access_plan_d_);
+	generate_district_plan_kernel<<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
+		batch_size_, district_flag_d_, district_writes_before_d_,
+		district_writes_glb_offset_d_, district_keys_d_sorted_,
+		district_versions_d_sorted_, district_access_plan_d_);
+	generate_customer_plan_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+		batch_size_, customer_flag_d_, customer_writes_before_d_,
+		customer_writes_glb_offset_d_, customer_keys_d_sorted_,
+		customer_versions_d_sorted_, customer_access_plan_d_);
+	generate_stock_plan_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+		neworder_size_ * 16, stock_flag_d_, stock_writes_before_d_,
+		stock_writes_glb_offset_d_, stock_keys_d_sorted_,
+		stock_versions_d_sorted_, stock_access_plan_d_);
+
+	CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
+	CUDA_CHECK(cudaStreamSynchronize(district_stream_));
+	CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
+	CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
+
+	std::cout << "neworder: ";
+	for (uint32_t i = 0; i < neworder_size_; ++i) {
+		std::cout << neworder_query_h_[i].txn_id << " ";
+	}
+	std::cout << std::endl;
+
+	std::cout << "payment: ";
+	for (uint32_t i = 0; i < payment_size_; ++i) {
+		std::cout << payment_query_h_[i].txn_id << " ";
+	}
+	std::cout << std::endl;
+
+	uint32_t *w_keys = new uint32_t[batch_size_];
+	uint32_t *w_keys_sorted = new uint32_t[batch_size_];
+	EPIC_warehouse_version *w_vals = new EPIC_warehouse_version[batch_size_];
+	uint32_t *w_flags = new uint32_t[batch_size_];
+	uint32_t *w_writes_before = new uint32_t[batch_size_];
+	uint32_t *w_writes_glb_offset = new uint32_t[batch_size_];
+	EPIC_Access_Plan *w_access_plan = new EPIC_Access_Plan[batch_size_];
+
+	std::cout << "key-txn_id: ";
+	CUDA_CHECK(cudaMemcpy(w_keys, warehouse_keys_d_,
+		batch_size_ * sizeof(uint32_t), cudaMemcpyDeviceToHost));
+	CUDA_CHECK(cudaMemcpy(w_vals, warehouse_versions_d_,
+		batch_size_*sizeof(EPIC_warehouse_version),cudaMemcpyDeviceToHost));
+	for (uint32_t i = 0; i < batch_size_; ++i) {
+		std::cout << w_keys[i] << "-" << w_vals[i].txn_id << " ";
+	}
+	std::cout << std::endl;
+
+
+	std::cout << "key-txn_id_sorted: ";
+	CUDA_CHECK(cudaMemcpy(w_keys_sorted, warehouse_keys_d_sorted_,
+		batch_size_ * sizeof(uint32_t), cudaMemcpyDeviceToHost));
+	CUDA_CHECK(cudaMemcpy(w_vals, warehouse_versions_d_sorted_,
+		batch_size_*sizeof(EPIC_warehouse_version),cudaMemcpyDeviceToHost));
+	for (uint32_t i = 0; i < batch_size_; ++i) {
+		std::cout << w_keys_sorted[i] << "-" << w_vals[i].txn_id << " ";
+	}
+	std::cout << std::endl;
+
+	std::cout << "key-flag: ";
+	CUDA_CHECK(cudaMemcpy(w_flags, warehouse_flag_d_,
+		batch_size_*sizeof(uint32_t),cudaMemcpyDeviceToHost));
+	for (uint32_t i = 0; i < batch_size_; ++i) {
+		std::cout << w_keys_sorted[i] << "-" << w_flags[i] << " ";
+	}
+	std::cout << std::endl;
+
+	std::cout << "key-writes_before: ";
+	CUDA_CHECK(cudaMemcpy(w_writes_before, warehouse_writes_before_d_,
+		batch_size_*sizeof(uint32_t),cudaMemcpyDeviceToHost));
+	for (uint32_t i = 0; i < batch_size_; ++i) {
+		std::cout << w_keys_sorted[i] << "-" << w_writes_before[i] << " ";
+	}
+	std::cout << std::endl;
+
+
+	std::cout << "key-writes_glb_offset: ";
+	CUDA_CHECK(cudaMemcpy(w_writes_glb_offset, warehouse_writes_glb_offset_d_,
+		batch_size_*sizeof(uint32_t),cudaMemcpyDeviceToHost));
+	for (uint32_t i = 0; i < batch_size_; ++i) {
+		std::cout << w_keys_sorted[i] << "-" << w_writes_glb_offset[i] << " ";
+	}
+	std::cout << std::endl;
+
+	std::cout << "key-plan: ";
+	CUDA_CHECK(cudaMemcpy(w_access_plan, warehouse_access_plan_d_,
+		batch_size_*sizeof(EPIC_Access_Plan),cudaMemcpyDeviceToHost));
+	for (uint32_t i = 0; i < batch_size_; ++i) {
+		std::cout << "(" << w_access_plan[i].txn_id << "," << w_access_plan[i].query_offset << ","
+				<< w_access_plan[i].version_index << ","
+				<< w_access_plan[i].is_read_initial << "," << w_access_plan[i].is_write << ") ";
+	}
+	std::cout << std::endl;
+	std::cout << std::endl;
+
+	delete[] w_keys;
+	delete[] w_keys_sorted;
+	delete[] w_vals;
+	delete[] w_flags;
+	delete[] w_writes_before;
+	delete[] w_writes_glb_offset;
+	delete[] w_access_plan;
 }
 
 __global__ void mark_neworder_warehouse_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -401,12 +618,12 @@ __global__ void mark_neworder_warehouse_kernel(
 	out_keys[txn_id] = idx;
 	out_flags[txn_id] = 0;
 	out_vals[txn_id].op = READ;
-	out_vals[txn_id].w_tax = 0.0;
-	out_vals[txn_id].w_ytd = 0.0;
+	out_vals[txn_id].txn_id = txn_id;
+	out_vals[txn_id].query_offset = thID;
 }
 
 __global__ void mark_neworder_district_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -424,12 +641,12 @@ __global__ void mark_neworder_district_kernel(
 	out_keys[txn_id] = idx;
 	out_flags[txn_id] = 0;
 	out_vals[txn_id].op = READ;
-	out_vals[txn_id].d_tax = 0.0;
-	out_vals[txn_id].d_ytd = 0.0;
+	out_vals[txn_id].txn_id = txn_id;
+	out_vals[txn_id].query_offset = thID;
 }
 
 __global__ void mark_neworder_customer_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -448,13 +665,12 @@ __global__ void mark_neworder_customer_kernel(
 	out_keys[txn_id] = idx;
 	out_flags[txn_id] = 0;
 	out_vals[txn_id].op = READ;
-	out_vals[txn_id].c_balance = 0.0;
-	out_vals[txn_id].c_ytd_payment = 0.0;
-	out_vals[txn_id].c_payment_cnt = 0;
+	out_vals[txn_id].txn_id = txn_id;
+	out_vals[txn_id].query_offset = thID;
 }
 
 __global__ void mark_neworder_stock_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -473,23 +689,22 @@ __global__ void mark_neworder_stock_kernel(
 		out_keys[q_offset * 16 + q_id] = 0xffffffff;
 		out_flags[q_offset * 16 + q_id] = 0;
 		out_vals[q_offset * 16 + q_id].op = NONE;
+		out_vals[q_offset * 16 + q_id].txn_id = 0xffffffff;
+
 		return;
 	}
 	auto s_w_id = neworder_query[q_offset].no_s_w_id[q_id] - 1;
 	auto s_i_id = neworder_query[q_offset].no_i_id[q_id] - 1;
 	auto idx = s_w_id * MAX_ITEMS + s_i_id;
 	out_keys[q_offset * 16 + q_id] = idx;
-	out_flags[q_offset * 16 + q_id] = 0;
+	out_flags[q_offset * 16 + q_id] = 1;
 	out_vals[q_offset * 16 + q_id].op = WRITE;
-	out_vals[q_offset * 16 + q_id].s_quantity = neworder_query[q_offset].no_qty[q_id];
-	out_vals[q_offset * 16 + q_id].s_ytd = item_table[s_i_id].I_PRICE * neworder_query[q_offset].no_qty[q_id];
-	out_vals[q_offset * 16 + q_id].s_order_cnt = 1;
-	out_vals[q_offset * 16 + q_id].s_remote_cnt = neworder_query[q_offset].no_w_id
-	                                              != neworder_query[q_offset].no_s_w_id[q_id];
+	out_vals[q_offset * 16 + q_id].txn_id = q_offset;
+	out_vals[q_offset * 16 + q_id].query_offset = q_offset * 16 + q_id;
 }
 
 __global__ void mark_payment_warehouse_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -506,12 +721,11 @@ __global__ void mark_payment_warehouse_kernel(
 	out_keys[txn_id] = idx;
 	out_flags[txn_id] = 1;
 	out_vals[txn_id].op = WRITE;
-	out_vals[txn_id].w_tax = 0.0;
-	out_vals[txn_id].w_ytd = payment_query[thID].p_h_amount;
+	out_vals[txn_id].txn_id = txn_id;
 }
 
 __global__ void mark_payment_district_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -529,12 +743,11 @@ __global__ void mark_payment_district_kernel(
 	out_keys[txn_id] = idx;
 	out_flags[txn_id] = 1;
 	out_vals[txn_id].op = WRITE;
-	out_vals[txn_id].d_tax = 0.0;
-	out_vals[txn_id].d_ytd = payment_query[thID].p_h_amount;
+	out_vals[txn_id].txn_id = txn_id;
 }
 
 __global__ void mark_payment_customer_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -560,7 +773,186 @@ __global__ void mark_payment_customer_kernel(
 	out_keys[txn_id] = idx;
 	out_flags[txn_id] = 1;
 	out_vals[txn_id].op = WRITE;
-	out_vals[txn_id].c_balance = payment_query[thID].p_h_amount;
-	out_vals[txn_id].c_ytd_payment = payment_query[thID].p_h_amount;
-	out_vals[txn_id].c_payment_cnt = 1;
+	out_vals[txn_id].txn_id = txn_id;
+}
+
+__global__ void generate_warehouse_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_warehouse_version *sorted_vals,
+	EPIC_Access_Plan *out_plan) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID >= num_items)return;
+	auto is_write = sorted_flags[thID];
+	auto local_offset = writes_before[thID];
+	auto glb_offset = glb_offsets[thID];
+
+	auto txn_id = sorted_vals[thID].txn_id;
+	auto query_offset = sorted_vals[thID].query_offset;
+	out_plan[txn_id].txn_id = txn_id;
+	out_plan[txn_id].query_offset = query_offset;
+	out_plan[txn_id].key = sorted_keys[thID];
+	out_plan[txn_id].is_write = is_write;
+	out_plan[txn_id].is_read_initial = local_offset == 0;
+	out_plan[txn_id].version_index = is_write ? glb_offset : (local_offset > 0) ? glb_offset - 1 : 0xFFFFFFFF;
+}
+
+__global__ void generate_district_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_district_version *sorted_vals,
+	EPIC_Access_Plan *out_plan) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID >= num_items)return;
+	auto is_write = sorted_flags[thID];
+	auto local_offset = writes_before[thID];
+	auto glb_offset = glb_offsets[thID];
+
+	auto txn_id = sorted_vals[thID].txn_id;
+	auto query_offset = sorted_vals[thID].query_offset;
+	out_plan[txn_id].txn_id = txn_id;
+	out_plan[txn_id].query_offset = query_offset;
+	out_plan[txn_id].key = sorted_keys[thID];
+	out_plan[txn_id].is_write = is_write;
+	out_plan[txn_id].is_read_initial = local_offset == 0;
+	out_plan[txn_id].version_index = is_write ? glb_offset : (local_offset > 0) ? glb_offset - 1 : 0xFFFFFFFF;
+}
+
+__global__ void generate_customer_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_customer_version *sorted_vals,
+	EPIC_Access_Plan *out_plan) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID >= num_items)return;
+	auto is_write = sorted_flags[thID];
+	auto local_offset = writes_before[thID];
+	auto glb_offset = glb_offsets[thID];
+
+	auto txn_id = sorted_vals[thID].txn_id;
+	auto query_offset = sorted_vals[thID].query_offset;
+	out_plan[txn_id].txn_id = txn_id;
+	out_plan[txn_id].query_offset = query_offset;
+	out_plan[txn_id].key = sorted_keys[thID];
+	out_plan[txn_id].is_write = is_write;
+	out_plan[txn_id].is_read_initial = local_offset == 0;
+	out_plan[txn_id].version_index = is_write ? glb_offset : (local_offset > 0) ? glb_offset - 1 : 0xFFFFFFFF;
+}
+
+__global__ void generate_stock_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_stock_version *sorted_vals,
+	EPIC_Access_Plan *out_plan) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID >= num_items)return;
+	auto is_write = sorted_flags[thID];
+	auto local_offset = writes_before[thID];
+	auto glb_offset = glb_offsets[thID];
+
+	auto txn_id = sorted_vals[thID].txn_id;
+	auto query_offset = sorted_vals[thID].query_offset;
+
+	if (txn_id < 0xffffffff) {
+		out_plan[txn_id].txn_id = txn_id;
+		out_plan[txn_id].query_offset = query_offset;
+		out_plan[txn_id].key = sorted_keys[thID];
+		out_plan[txn_id].is_write = is_write;
+		out_plan[txn_id].is_read_initial = local_offset == 0;
+		out_plan[txn_id].version_index = is_write ? glb_offset : (local_offset > 0) ? glb_offset - 1 : 0xFFFFFFFF;
+	}
+}
+
+__global__ void execute_warehouse_kernel(
+	uint32_t neworder_cnt, uint32_t payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	EPIC_neworder_result *neworder_results,
+	EPIC_payment_result *payment_results,
+	EPIC_warehouse_version *sorted_vals,
+	EPIC_warehouse_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	WAREHOUSE_Table *tbl_warehouse) {
+	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
+	if (txn_id >= neworder_cnt + payment_cnt) return;
+
+	EPIC_Access_Plan plan = out_plan[txn_id];
+
+	uint32_t w_id;
+	double h_amount = 0.0;
+	bool is_payment = plan.is_write;
+	auto key = plan.key;
+
+	if (!is_payment) {
+		// NewOrder Txn (Read Only for WH)
+		w_id = neworder_query[txn_id].no_w_id - 1;
+	} else {
+		// Payment Txn (Read Write for WH)
+		// Payment query 数组索引需要减去 neworder_cnt
+		uint32_t p_idx = plan.query_offset;
+		h_amount = payment_query[p_idx].p_h_amount;
+	}
+
+	bool done = false;
+	while (!done) {
+		volatile auto flag_ptr = scratchpad[txn_id].readyFlag;
+		if (flag_ptr || plan.is_read_initial) {
+			if (plan.is_read_initial) {
+			} else {
+			}
+			done = true;
+		}
+	}
+}
+
+__global__ void execute_district_kernel(
+	uint32_t neworder_cnt, uint32_t payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	EPIC_neworder_result *neworder_results,
+	EPIC_payment_result *payment_results,
+	EPIC_district_version *sorted_vals,
+	EPIC_district_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	DISTRICT_Table *tbl_district) {
+}
+
+__global__ void execute_customer_kernel(
+	uint32_t neworder_cnt, uint32_t payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	EPIC_neworder_result *neworder_results,
+	EPIC_payment_result *payment_results,
+	EPIC_customer_version *sorted_vals,
+	EPIC_customer_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	CUSTOMER_Table *tbl_customer) {
+}
+
+__global__ void execute_stock_kernel(
+	uint32_t neworder_cnt, uint32_t payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	EPIC_neworder_result *neworder_results,
+	EPIC_payment_result *payment_results,
+	EPIC_stock_version *sorted_vals,
+	EPIC_stock_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	STOCK_Table *tbl_stock) {
 }

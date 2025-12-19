@@ -23,17 +23,11 @@ struct alignas(16) EPIC_neworder_result {
 	double w_tax;
 	double d_tax;
 	uint64_t c_discount;
-	ORDER_Table order;
-	uint32_t order_id;
-	NEWORDER_Table neworder;
-	uint32_t neworder_id;
 	uint64_t i_price[MAX_OL_CNT];
 	uint32_t s_offset[MAX_OL_CNT];
 	uint64_t s_quantity[MAX_OL_CNT];
 	uint64_t s_ytd[MAX_OL_CNT];
 	uint64_t s_remote_cnt[MAX_OL_CNT];
-	ORDERLINE_Table orderline[MAX_OL_CNT];
-	uint32_t orderline_id[MAX_OL_CNT];
 	uint32_t raw, war, waw;
 };
 
@@ -58,31 +52,64 @@ enum EPIC_OP : uint8_t {
 	NONE
 };
 
+struct alignas(16) EPIC_Access_Plan {
+	uint32_t txn_id;
+	uint32_t query_offset;
+	uint32_t key;
+	uint32_t version_index; // 在全局版本池中的索引
+	bool is_read_initial; // 是否读取初始值（即该 Batch 内没有前序写）
+	bool is_write; // 是读还是写
+};
+
 struct alignas(16) EPIC_warehouse_version {
 	EPIC_OP op;
+	uint32_t txn_id;
+	uint32_t query_offset;
+};
+
+struct alignas(16) EPIC_warehouse_scratchpad {
 	double w_tax;
 	double w_ytd;
+	volatile bool readyFlag;
 };
 
 struct alignas(16) EPIC_district_version {
 	EPIC_OP op;
+	uint32_t txn_id;
+	uint32_t query_offset;
+};
+
+struct alignas(16) EPIC_district_scratchpad {
 	double d_tax;
 	double d_ytd;
+	volatile bool readyFlag;
 };
 
 struct alignas(16) EPIC_customer_version {
 	EPIC_OP op;
+	uint32_t txn_id;
+	uint32_t query_offset;
+};
+
+struct alignas(16) EPIC_customer_scratchpad {
 	double c_balance;
 	double c_ytd_payment;
 	uint64_t c_payment_cnt;
+	volatile bool readyFlag;
 };
 
 struct alignas(16) EPIC_stock_version {
 	EPIC_OP op;
+	uint32_t txn_id;
+	uint32_t query_offset;
+};
+
+struct alignas(16) EPIC_stock_scratchpad {
 	uint64_t s_quantity;
 	uint64_t s_ytd;
 	uint64_t s_order_cnt;
 	uint64_t s_remote_cnt;
+	volatile bool readyFlag;
 };
 
 class EPICHandle {
@@ -155,35 +182,43 @@ private:
 
 	uint32_t *warehouse_flag_d_{nullptr};
 	uint32_t *warehouse_writes_before_d_{nullptr};
-	uint32_t *warehouse_writes_after_d_{nullptr};
+	uint32_t *warehouse_writes_glb_offset_d_{nullptr};
 	uint32_t *warehouse_keys_d_{nullptr};
 	uint32_t *warehouse_keys_d_sorted_{nullptr};
 	EPIC_warehouse_version *warehouse_versions_d_{nullptr};
 	EPIC_warehouse_version *warehouse_versions_d_sorted_{nullptr};
+	EPIC_warehouse_scratchpad *warehouse_scratchpad_d_{nullptr};
+	EPIC_Access_Plan *warehouse_access_plan_d_{nullptr};
 
 	uint32_t *district_flag_d_{nullptr};
 	uint32_t *district_writes_before_d_{nullptr};
-	uint32_t *district_writes_after_d_{nullptr};
+	uint32_t *district_writes_glb_offset_d_{nullptr};
 	uint32_t *district_keys_d_{nullptr};
 	uint32_t *district_keys_d_sorted_{nullptr};
 	EPIC_district_version *district_versions_d_{nullptr};
 	EPIC_district_version *district_versions_d_sorted_{nullptr};
+	EPIC_district_scratchpad *district_scratchpad_d_{nullptr};
+	EPIC_Access_Plan *district_access_plan_d_{nullptr};
 
 	uint32_t *customer_flag_d_{nullptr};
 	uint32_t *customer_writes_before_d_{nullptr};
-	uint32_t *customer_writes_after_d_{nullptr};
+	uint32_t *customer_writes_glb_offset_d_{nullptr};
 	uint32_t *customer_keys_d_{nullptr};
 	uint32_t *customer_keys_d_sorted_{nullptr};
 	EPIC_customer_version *customer_versions_d_{nullptr};
 	EPIC_customer_version *customer_versions_d_sorted_{nullptr};
+	EPIC_customer_scratchpad *customer_scratchpad_d_{nullptr};
+	EPIC_Access_Plan *customer_access_plan_d_{nullptr};
 
 	uint32_t *stock_flag_d_{nullptr};
 	uint32_t *stock_writes_before_d_{nullptr};
-	uint32_t *stock_writes_after_d_{nullptr};
+	uint32_t *stock_writes_glb_offset_d_{nullptr};
 	uint32_t *stock_keys_d_{nullptr};
 	uint32_t *stock_keys_d_sorted_{nullptr};
 	EPIC_stock_version *stock_versions_d_{nullptr};
 	EPIC_stock_version *stock_versions_d_sorted_{nullptr};
+	EPIC_stock_scratchpad *stock_scratchpad_d_{nullptr};
+	EPIC_Access_Plan *stock_access_plan_d_{nullptr};
 
 	void *warehouse_sort_temp_storage_{nullptr};
 	size_t warehouse_sort_temp_storage_bytes_ = 0;
@@ -209,7 +244,7 @@ private:
 };
 
 __global__ void mark_neworder_warehouse_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -220,7 +255,7 @@ __global__ void mark_neworder_warehouse_kernel(
 	EPIC_warehouse_version *out_vals);
 
 __global__ void mark_neworder_district_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -231,7 +266,7 @@ __global__ void mark_neworder_district_kernel(
 	EPIC_district_version *out_vals);
 
 __global__ void mark_neworder_customer_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -242,7 +277,7 @@ __global__ void mark_neworder_customer_kernel(
 	EPIC_customer_version *out_vals);
 
 __global__ void mark_neworder_stock_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -254,7 +289,7 @@ __global__ void mark_neworder_stock_kernel(
 	ITEM_Table *item_table);
 
 __global__ void mark_payment_warehouse_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -265,7 +300,7 @@ __global__ void mark_payment_warehouse_kernel(
 	EPIC_warehouse_version *out_vals);
 
 __global__ void mark_payment_district_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -276,7 +311,7 @@ __global__ void mark_payment_district_kernel(
 	EPIC_district_version *out_vals);
 
 __global__ void mark_payment_customer_kernel(
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
 	EPIC_neworder_result *neworder_results,
@@ -287,4 +322,100 @@ __global__ void mark_payment_customer_kernel(
 	EPIC_customer_version *out_vals,
 	const CUSTOMER_clast_index *customer_clast_index);
 
+template<typename T>
+__global__ void extract_sorted_flags_kernel(
+	uint32_t num_items,
+	T *sorted_versions,
+	uint32_t *out_sorted_flags) {
+	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+	if (idx < num_items) {
+		// 如果是 WRITE，则 flag 为 1，用于 ExclusiveSum 计算写操作数量
+		out_sorted_flags[idx] = sorted_versions[idx].op == WRITE;
+	}
+}
+
+__global__ void generate_warehouse_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_warehouse_version *sorted_vals,
+	EPIC_Access_Plan *out_plan);
+
+__global__ void generate_district_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_district_version *sorted_vals,
+	EPIC_Access_Plan *out_plan);
+
+__global__ void generate_customer_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_customer_version *sorted_vals,
+	EPIC_Access_Plan *out_plan);
+
+__global__ void generate_stock_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_stock_version *sorted_vals,
+	EPIC_Access_Plan *out_plan);
+
+
+__global__ void execute_warehouse_kernel(
+	uint32_t neworder_cnt, uint32_t payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	EPIC_neworder_result *neworder_results,
+	EPIC_payment_result *payment_results,
+	EPIC_warehouse_version *sorted_vals,
+	EPIC_warehouse_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	WAREHOUSE_Table *tbl_warehouse);
+
+__global__ void execute_district_kernel(
+	uint32_t neworder_cnt, uint32_t payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	EPIC_neworder_result *neworder_results,
+	EPIC_payment_result *payment_results,
+	EPIC_district_version *sorted_vals,
+	EPIC_district_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	DISTRICT_Table *tbl_district);
+
+__global__ void execute_customer_kernel(
+	uint32_t neworder_cnt, uint32_t payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	EPIC_neworder_result *neworder_results,
+	EPIC_payment_result *payment_results,
+	EPIC_customer_version *sorted_vals,
+	EPIC_customer_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	CUSTOMER_Table *tbl_customer);
+
+__global__ void execute_stock_kernel(
+	uint32_t neworder_cnt, uint32_t payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	EPIC_neworder_result *neworder_results,
+	EPIC_payment_result *payment_results,
+	EPIC_stock_version *sorted_vals,
+	EPIC_stock_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	STOCK_Table *tbl_stock);
 #endif //EPICHANDLE_CUH

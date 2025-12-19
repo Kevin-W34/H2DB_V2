@@ -272,10 +272,10 @@ void SUBStreamHandle::clear_auxiliary_struct() {
 		neworder_size_*sizeof(TPCC_Neworder_query),copy_stream_));
 	CUDA_CHECK(cudaMemsetAsync(payment_query_d_,0,
 		payment_size_*sizeof(TPCC_Payment_query),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(neworder_results_d_,0,
-		neworder_size_*sizeof(SUBStream_neworder_result),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(payment_results_d_,0,
-		payment_size_*sizeof(SUBStream_payment_result),copy_stream_));
+	// CUDA_CHECK(cudaMemsetAsync(neworder_results_d_,0,
+	// 	neworder_size_*sizeof(SUBStream_neworder_result),copy_stream_));
+	// CUDA_CHECK(cudaMemsetAsync(payment_results_d_,0,
+	// 	payment_size_*sizeof(SUBStream_payment_result),copy_stream_));
 
 	// CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
 	// 	tbl_district_size_*sizeof(uint32_t),copy_stream_));
