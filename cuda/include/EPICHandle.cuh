@@ -378,7 +378,7 @@ __global__ void execute_warehouse_kernel(
 	EPIC_neworder_result *neworder_results,
 	EPIC_payment_result *payment_results,
 	EPIC_warehouse_version *sorted_vals,
-	EPIC_warehouse_scratchpad *scratchpad,
+	volatile EPIC_warehouse_scratchpad *scratchpad,
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	WAREHOUSE_Table *tbl_warehouse);

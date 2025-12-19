@@ -722,6 +722,7 @@ __global__ void mark_payment_warehouse_kernel(
 	out_flags[txn_id] = 1;
 	out_vals[txn_id].op = WRITE;
 	out_vals[txn_id].txn_id = txn_id;
+	out_vals[txn_id].query_offset = thID;
 }
 
 __global__ void mark_payment_district_kernel(
@@ -744,6 +745,7 @@ __global__ void mark_payment_district_kernel(
 	out_flags[txn_id] = 1;
 	out_vals[txn_id].op = WRITE;
 	out_vals[txn_id].txn_id = txn_id;
+	out_vals[txn_id].query_offset = thID;
 }
 
 __global__ void mark_payment_customer_kernel(
@@ -774,6 +776,7 @@ __global__ void mark_payment_customer_kernel(
 	out_flags[txn_id] = 1;
 	out_vals[txn_id].op = WRITE;
 	out_vals[txn_id].txn_id = txn_id;
+	out_vals[txn_id].query_offset = thID;
 }
 
 __global__ void generate_warehouse_plan_kernel(
@@ -882,7 +885,7 @@ __global__ void execute_warehouse_kernel(
 	EPIC_neworder_result *neworder_results,
 	EPIC_payment_result *payment_results,
 	EPIC_warehouse_version *sorted_vals,
-	EPIC_warehouse_scratchpad *scratchpad,
+	volatile EPIC_warehouse_scratchpad *scratchpad,
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	WAREHOUSE_Table *tbl_warehouse) {
@@ -891,31 +894,74 @@ __global__ void execute_warehouse_kernel(
 
 	EPIC_Access_Plan plan = out_plan[txn_id];
 
-	uint32_t w_id;
 	double h_amount = 0.0;
 	bool is_payment = plan.is_write;
 	auto key = plan.key;
+	auto ver_idx = plan.version_index;
 
 	if (!is_payment) {
 		// NewOrder Txn (Read Only for WH)
-		w_id = neworder_query[txn_id].no_w_id - 1;
+		auto n_idx = plan.query_offset;
+		if (key == 0) {
+			printf("key:%d,txn_id:%d,n_idx:%d,ver_dest:%d\n", key, txn_id, n_idx, ver_idx);
+		}
 	} else {
 		// Payment Txn (Read Write for WH)
-		// Payment query 数组索引需要减去 neworder_cnt
-		uint32_t p_idx = plan.query_offset;
+		auto p_idx = plan.query_offset;
 		h_amount = payment_query[p_idx].p_h_amount;
-	}
-
-	bool done = false;
-	while (!done) {
-		volatile auto flag_ptr = scratchpad[txn_id].readyFlag;
-		if (flag_ptr || plan.is_read_initial) {
-			if (plan.is_read_initial) {
-			} else {
-			}
-			done = true;
+		if (key == 0) {
+			printf("key:%d,txn_id:%d,p_idx:%d,ver_dest:%d\n", key, txn_id, p_idx, ver_idx);
 		}
 	}
+
+	// double cur_w_tax{0.0};
+	// double cur_w_ytd{0.0};
+	//
+	// if (plan.is_read_initial) {
+	// 	cur_w_tax = tbl_warehouse[key].W_TAX;
+	// 	cur_w_ytd = tbl_warehouse[key].W_YTD;
+	// 	if (is_payment) {
+	// 		cur_w_ytd += h_amount;
+	// 		scratchpad[ver_idx].w_tax = cur_w_tax;
+	// 		scratchpad[ver_idx].w_ytd = cur_w_ytd;
+	// 		scratchpad[ver_idx].readyFlag = true;
+	// 	}
+	// }
+	//
+	// if (!plan.is_read_initial) {
+	// 	bool done = false;
+	// 	while (!done) {
+	// 		if (is_payment) {
+	// 			if (ver_idx > 0) {
+	// 				volatile auto flag_ptr = scratchpad[ver_idx - 1].readyFlag;
+	// 				if (flag_ptr) {
+	// 					cur_w_tax = scratchpad[ver_idx - 1].w_tax;
+	// 					cur_w_ytd = scratchpad[ver_idx - 1].w_ytd;
+	// 					cur_w_ytd += h_amount;
+	// 					scratchpad[ver_idx].w_tax = cur_w_tax;
+	// 					scratchpad[ver_idx].w_ytd = cur_w_ytd;
+	// 					scratchpad[ver_idx].readyFlag = true;
+	// 					done = true;
+	// 				}
+	// 			} else {
+	// 				cur_w_tax = tbl_warehouse[key].W_TAX;
+	// 				cur_w_ytd = tbl_warehouse[key].W_YTD;
+	// 				cur_w_ytd += h_amount;
+	// 				scratchpad[ver_idx].w_tax = cur_w_tax;
+	// 				scratchpad[ver_idx].w_ytd = cur_w_ytd;
+	// 				scratchpad[ver_idx].readyFlag = true;
+	// 				done = true;
+	// 			}
+	// 		} else {
+	// 			volatile auto flag_ptr = scratchpad[ver_idx].readyFlag;
+	// 			if (flag_ptr) {
+	// 				cur_w_tax = scratchpad[ver_idx].w_tax;
+	// 				cur_w_ytd = scratchpad[ver_idx].w_ytd;
+	// 				done = true;
+	// 			}
+	// 		}
+	// 	}
+	// }
 }
 
 __global__ void execute_district_kernel(
