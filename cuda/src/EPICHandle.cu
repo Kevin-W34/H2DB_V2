@@ -425,6 +425,55 @@ void EPICHandle::clear_auxiliary_struct() {
 		batch_size_*sizeof(uint32_t),copy_stream_));
 	CUDA_CHECK(cudaMemsetAsync(warehouse_versions_d_sorted_,0,
 		batch_size_*sizeof(EPIC_warehouse_version),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(warehouse_scratchpad_d_,0,
+		batch_size_*sizeof(EPIC_warehouse_scratchpad),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(warehouse_access_plan_d_,0,
+		batch_size_*sizeof(EPIC_Access_Plan),copy_stream_));
+
+	CUDA_CHECK(cudaMemsetAsync(district_flag_d_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(district_keys_d_sorted_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(district_writes_before_d_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(district_writes_glb_offset_d_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(district_versions_d_sorted_,0,
+		batch_size_*sizeof(EPIC_district_version),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(district_scratchpad_d_,0,
+		batch_size_*sizeof(EPIC_district_scratchpad),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(district_access_plan_d_,0,
+		batch_size_*sizeof(EPIC_Access_Plan),copy_stream_));
+
+	CUDA_CHECK(cudaMemsetAsync(customer_flag_d_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(customer_keys_d_sorted_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(customer_writes_before_d_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(customer_writes_glb_offset_d_,0,
+		batch_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(customer_versions_d_sorted_,0,
+		batch_size_*sizeof(EPIC_customer_version),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(customer_scratchpad_d_,0,
+		batch_size_*sizeof(EPIC_customer_scratchpad),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(customer_access_plan_d_,0,
+		batch_size_*sizeof(EPIC_Access_Plan),copy_stream_));
+
+	CUDA_CHECK(cudaMemsetAsync(stock_flag_d_,0,
+		neworder_size_*16*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(stock_keys_d_sorted_,0,
+		neworder_size_*16*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(stock_writes_before_d_,0,
+		neworder_size_*16*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(stock_writes_glb_offset_d_,0,
+		neworder_size_*16*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(stock_versions_d_sorted_,0,
+		neworder_size_*16*sizeof(EPIC_stock_version),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(stock_scratchpad_d_,0,
+		neworder_size_*16*sizeof(EPIC_stock_scratchpad),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(stock_access_plan_d_,0,
+		neworder_size_*16*sizeof(EPIC_Access_Plan),copy_stream_));
 }
 
 void EPICHandle::prepare_kernel() {
@@ -514,90 +563,90 @@ void EPICHandle::prepare_kernel() {
 	CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 
-	std::cout << "neworder: ";
-	for (uint32_t i = 0; i < neworder_size_; ++i) {
-		std::cout << neworder_query_h_[i].txn_id << " ";
-	}
-	std::cout << std::endl;
-
-	std::cout << "payment: ";
-	for (uint32_t i = 0; i < payment_size_; ++i) {
-		std::cout << payment_query_h_[i].txn_id << " ";
-	}
-	std::cout << std::endl;
-
-	uint32_t *w_keys = new uint32_t[batch_size_];
-	uint32_t *w_keys_sorted = new uint32_t[batch_size_];
-	EPIC_warehouse_version *w_vals = new EPIC_warehouse_version[batch_size_];
-	uint32_t *w_flags = new uint32_t[batch_size_];
-	uint32_t *w_writes_before = new uint32_t[batch_size_];
-	uint32_t *w_writes_glb_offset = new uint32_t[batch_size_];
-	EPIC_Access_Plan *w_access_plan = new EPIC_Access_Plan[batch_size_];
-
-	std::cout << "key-txn_id: ";
-	CUDA_CHECK(cudaMemcpy(w_keys, warehouse_keys_d_,
-		batch_size_ * sizeof(uint32_t), cudaMemcpyDeviceToHost));
-	CUDA_CHECK(cudaMemcpy(w_vals, warehouse_versions_d_,
-		batch_size_*sizeof(EPIC_warehouse_version),cudaMemcpyDeviceToHost));
-	for (uint32_t i = 0; i < batch_size_; ++i) {
-		std::cout << w_keys[i] << "-" << w_vals[i].txn_id << " ";
-	}
-	std::cout << std::endl;
-
-
-	std::cout << "key-txn_id_sorted: ";
-	CUDA_CHECK(cudaMemcpy(w_keys_sorted, warehouse_keys_d_sorted_,
-		batch_size_ * sizeof(uint32_t), cudaMemcpyDeviceToHost));
-	CUDA_CHECK(cudaMemcpy(w_vals, warehouse_versions_d_sorted_,
-		batch_size_*sizeof(EPIC_warehouse_version),cudaMemcpyDeviceToHost));
-	for (uint32_t i = 0; i < batch_size_; ++i) {
-		std::cout << w_keys_sorted[i] << "-" << w_vals[i].txn_id << " ";
-	}
-	std::cout << std::endl;
-
-	std::cout << "key-flag: ";
-	CUDA_CHECK(cudaMemcpy(w_flags, warehouse_flag_d_,
-		batch_size_*sizeof(uint32_t),cudaMemcpyDeviceToHost));
-	for (uint32_t i = 0; i < batch_size_; ++i) {
-		std::cout << w_keys_sorted[i] << "-" << w_flags[i] << " ";
-	}
-	std::cout << std::endl;
-
-	std::cout << "key-writes_before: ";
-	CUDA_CHECK(cudaMemcpy(w_writes_before, warehouse_writes_before_d_,
-		batch_size_*sizeof(uint32_t),cudaMemcpyDeviceToHost));
-	for (uint32_t i = 0; i < batch_size_; ++i) {
-		std::cout << w_keys_sorted[i] << "-" << w_writes_before[i] << " ";
-	}
-	std::cout << std::endl;
-
-
-	std::cout << "key-writes_glb_offset: ";
-	CUDA_CHECK(cudaMemcpy(w_writes_glb_offset, warehouse_writes_glb_offset_d_,
-		batch_size_*sizeof(uint32_t),cudaMemcpyDeviceToHost));
-	for (uint32_t i = 0; i < batch_size_; ++i) {
-		std::cout << w_keys_sorted[i] << "-" << w_writes_glb_offset[i] << " ";
-	}
-	std::cout << std::endl;
-
-	std::cout << "key-plan: ";
-	CUDA_CHECK(cudaMemcpy(w_access_plan, warehouse_access_plan_d_,
-		batch_size_*sizeof(EPIC_Access_Plan),cudaMemcpyDeviceToHost));
-	for (uint32_t i = 0; i < batch_size_; ++i) {
-		std::cout << "(" << w_access_plan[i].txn_id << "," << w_access_plan[i].query_offset << ","
-				<< w_access_plan[i].version_index << ","
-				<< w_access_plan[i].is_read_initial << "," << w_access_plan[i].is_write << ") ";
-	}
-	std::cout << std::endl;
-	std::cout << std::endl;
-
-	delete[] w_keys;
-	delete[] w_keys_sorted;
-	delete[] w_vals;
-	delete[] w_flags;
-	delete[] w_writes_before;
-	delete[] w_writes_glb_offset;
-	delete[] w_access_plan;
+	// std::cout << std::endl;
+	// std::cout << "neworder: ";
+	// for (uint32_t i = 0; i < neworder_size_; ++i) {
+	// 	std::cout << neworder_query_h_[i].txn_id << " ";
+	// }
+	// std::cout << std::endl;
+	//
+	// std::cout << "payment: ";
+	// for (uint32_t i = 0; i < payment_size_; ++i) {
+	// 	std::cout << payment_query_h_[i].txn_id << " ";
+	// }
+	// std::cout << std::endl;
+	//
+	// uint32_t *w_keys = new uint32_t[batch_size_];
+	// uint32_t *w_keys_sorted = new uint32_t[batch_size_];
+	// EPIC_warehouse_version *w_vals = new EPIC_warehouse_version[batch_size_];
+	// uint32_t *w_flags = new uint32_t[batch_size_];
+	// uint32_t *w_writes_before = new uint32_t[batch_size_];
+	// uint32_t *w_writes_glb_offset = new uint32_t[batch_size_];
+	// EPIC_Access_Plan *w_access_plan = new EPIC_Access_Plan[batch_size_];
+	//
+	// std::cout << "key-txn_id: ";
+	// CUDA_CHECK(cudaMemcpy(w_keys, warehouse_keys_d_,
+	// 	batch_size_ * sizeof(uint32_t), cudaMemcpyDeviceToHost));
+	// CUDA_CHECK(cudaMemcpy(w_vals, warehouse_versions_d_,
+	// 	batch_size_*sizeof(EPIC_warehouse_version),cudaMemcpyDeviceToHost));
+	// for (uint32_t i = 0; i < batch_size_; ++i) {
+	// 	std::cout << w_keys[i] << "-" << w_vals[i].txn_id << " ";
+	// }
+	// std::cout << std::endl;
+	//
+	//
+	// std::cout << "key-txn_id_sorted: ";
+	// CUDA_CHECK(cudaMemcpy(w_keys_sorted, warehouse_keys_d_sorted_,
+	// 	batch_size_ * sizeof(uint32_t), cudaMemcpyDeviceToHost));
+	// CUDA_CHECK(cudaMemcpy(w_vals, warehouse_versions_d_sorted_,
+	// 	batch_size_*sizeof(EPIC_warehouse_version),cudaMemcpyDeviceToHost));
+	// for (uint32_t i = 0; i < batch_size_; ++i) {
+	// 	std::cout << w_keys_sorted[i] << "-" << w_vals[i].txn_id << " ";
+	// }
+	// std::cout << std::endl;
+	//
+	// std::cout << "key-flag: ";
+	// CUDA_CHECK(cudaMemcpy(w_flags, warehouse_flag_d_,
+	// 	batch_size_*sizeof(uint32_t),cudaMemcpyDeviceToHost));
+	// for (uint32_t i = 0; i < batch_size_; ++i) {
+	// 	std::cout << w_keys_sorted[i] << "-" << w_flags[i] << " ";
+	// }
+	// std::cout << std::endl;
+	//
+	// std::cout << "key-writes_before: ";
+	// CUDA_CHECK(cudaMemcpy(w_writes_before, warehouse_writes_before_d_,
+	// 	batch_size_*sizeof(uint32_t),cudaMemcpyDeviceToHost));
+	// for (uint32_t i = 0; i < batch_size_; ++i) {
+	// 	std::cout << w_keys_sorted[i] << "-" << w_writes_before[i] << " ";
+	// }
+	// std::cout << std::endl;
+	//
+	//
+	// std::cout << "key-writes_glb_offset: ";
+	// CUDA_CHECK(cudaMemcpy(w_writes_glb_offset, warehouse_writes_glb_offset_d_,
+	// 	batch_size_*sizeof(uint32_t),cudaMemcpyDeviceToHost));
+	// for (uint32_t i = 0; i < batch_size_; ++i) {
+	// 	std::cout << w_keys_sorted[i] << "-" << w_writes_glb_offset[i] << " ";
+	// }
+	// std::cout << std::endl;
+	//
+	// std::cout << "key-plan: ";
+	// CUDA_CHECK(cudaMemcpy(w_access_plan, warehouse_access_plan_d_,
+	// 	batch_size_*sizeof(EPIC_Access_Plan),cudaMemcpyDeviceToHost));
+	// for (uint32_t i = 0; i < batch_size_; ++i) {
+	// 	std::cout << "(" << w_access_plan[i].txn_id << "," << w_access_plan[i].query_offset << ","
+	// 			<< w_access_plan[i].version_index << ","
+	// 			<< w_access_plan[i].is_read_initial << "," << w_access_plan[i].is_write << ") ";
+	// }
+	// std::cout << std::endl;
+	//
+	// delete[] w_keys;
+	// delete[] w_keys_sorted;
+	// delete[] w_vals;
+	// delete[] w_flags;
+	// delete[] w_writes_before;
+	// delete[] w_writes_glb_offset;
+	// delete[] w_access_plan;
 }
 
 __global__ void mark_neworder_warehouse_kernel(
@@ -892,77 +941,80 @@ __global__ void execute_warehouse_kernel(
 	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
 	if (txn_id >= neworder_cnt + payment_cnt) return;
 
+	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
 	EPIC_Access_Plan plan = out_plan[txn_id];
 
 	double h_amount = 0.0;
-	bool is_payment = plan.is_write;
 	auto key = plan.key;
 	auto ver_idx = plan.version_index;
+	auto is_read_initial = plan.is_read_initial;
+	bool is_write = plan.is_write;
 
-	if (!is_payment) {
-		// NewOrder Txn (Read Only for WH)
-		auto n_idx = plan.query_offset;
-		if (key == 0) {
-			printf("key:%d,txn_id:%d,n_idx:%d,ver_dest:%d\n", key, txn_id, n_idx, ver_idx);
-		}
-	} else {
-		// Payment Txn (Read Write for WH)
+	// if (!is_write) {
+	// 	// NewOrder Txn (Read Only for WH)
+	// 	auto n_idx = plan.query_offset;
+	// 	if (key == 0) {
+	// 		printf("key:%d,txn_id:%d,n_idx:%d,ver_dest:%d\n", key, txn_id, n_idx, ver_idx);
+	// 	}
+	// } else {
+	// 	// Payment Txn (Read Write for WH)
+	// 	auto p_idx = plan.query_offset;
+	// 	h_amount = payment_query[p_idx].p_h_amount;
+	// 	if (key == 0) {
+	// 		printf("key:%d,txn_id:%d,p_idx:%d,ver_dest:%d\n", key, txn_id, p_idx, ver_idx);
+	// 	}
+	// }
+	if (is_write) {
 		auto p_idx = plan.query_offset;
 		h_amount = payment_query[p_idx].p_h_amount;
-		if (key == 0) {
-			printf("key:%d,txn_id:%d,p_idx:%d,ver_dest:%d\n", key, txn_id, p_idx, ver_idx);
-		}
 	}
 
-	// double cur_w_tax{0.0};
-	// double cur_w_ytd{0.0};
-	//
-	// if (plan.is_read_initial) {
-	// 	cur_w_tax = tbl_warehouse[key].W_TAX;
-	// 	cur_w_ytd = tbl_warehouse[key].W_YTD;
-	// 	if (is_payment) {
-	// 		cur_w_ytd += h_amount;
-	// 		scratchpad[ver_idx].w_tax = cur_w_tax;
-	// 		scratchpad[ver_idx].w_ytd = cur_w_ytd;
-	// 		scratchpad[ver_idx].readyFlag = true;
-	// 	}
-	// }
-	//
-	// if (!plan.is_read_initial) {
-	// 	bool done = false;
-	// 	while (!done) {
-	// 		if (is_payment) {
-	// 			if (ver_idx > 0) {
-	// 				volatile auto flag_ptr = scratchpad[ver_idx - 1].readyFlag;
-	// 				if (flag_ptr) {
-	// 					cur_w_tax = scratchpad[ver_idx - 1].w_tax;
-	// 					cur_w_ytd = scratchpad[ver_idx - 1].w_ytd;
-	// 					cur_w_ytd += h_amount;
-	// 					scratchpad[ver_idx].w_tax = cur_w_tax;
-	// 					scratchpad[ver_idx].w_ytd = cur_w_ytd;
-	// 					scratchpad[ver_idx].readyFlag = true;
-	// 					done = true;
-	// 				}
-	// 			} else {
-	// 				cur_w_tax = tbl_warehouse[key].W_TAX;
-	// 				cur_w_ytd = tbl_warehouse[key].W_YTD;
-	// 				cur_w_ytd += h_amount;
-	// 				scratchpad[ver_idx].w_tax = cur_w_tax;
-	// 				scratchpad[ver_idx].w_ytd = cur_w_ytd;
-	// 				scratchpad[ver_idx].readyFlag = true;
-	// 				done = true;
-	// 			}
-	// 		} else {
-	// 			volatile auto flag_ptr = scratchpad[ver_idx].readyFlag;
-	// 			if (flag_ptr) {
-	// 				cur_w_tax = scratchpad[ver_idx].w_tax;
-	// 				cur_w_ytd = scratchpad[ver_idx].w_ytd;
-	// 				done = true;
-	// 			}
-	// 		}
-	// 	}
-	// }
+	double cur_w_tax{0.0};
+	double cur_w_ytd{0.0};
+
+	if (is_read_initial) {
+		cur_w_tax = tbl_warehouse[key].W_TAX;
+		cur_w_ytd = tbl_warehouse[key].W_YTD;
+		if (is_write) {
+			cur_w_ytd += h_amount;
+			scratchpad[ver_idx].w_tax = cur_w_tax;
+			scratchpad[ver_idx].w_ytd = cur_w_ytd;
+			scratchpad[ver_idx].readyFlag = true;
+		}
+	}
+	active.sync();
+	if (!is_read_initial) {
+		bool done = false;
+		while (!done) {
+			if (is_write) {
+				volatile auto flag_ptr = scratchpad[ver_idx - 1].readyFlag;
+				if (flag_ptr) {
+					cur_w_tax = scratchpad[ver_idx - 1].w_tax;
+					cur_w_ytd = scratchpad[ver_idx - 1].w_ytd;
+					cur_w_ytd += h_amount;
+					scratchpad[ver_idx].w_tax = cur_w_tax;
+					scratchpad[ver_idx].w_ytd = cur_w_ytd;
+					// if (key == 0) {
+					// 	printf("key:%d,txn_id:%d,ver_dest:%d\n", key, txn_id, ver_idx);
+					// }
+					scratchpad[ver_idx].readyFlag = true;
+					done = true;
+				}
+			} else {
+				volatile auto flag_ptr = scratchpad[ver_idx].readyFlag;
+				if (flag_ptr) {
+					cur_w_tax = scratchpad[ver_idx].w_tax;
+					cur_w_ytd = scratchpad[ver_idx].w_ytd;
+					// if (key == 0) {
+					// 	printf("key:%d,txn_id:%d,ver_dest:%d\n", key, txn_id, ver_idx);
+					// }
+					done = true;
+				}
+			}
+		}
+	}
 }
+
 
 __global__ void execute_district_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
@@ -975,6 +1027,61 @@ __global__ void execute_district_kernel(
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	DISTRICT_Table *tbl_district) {
+	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
+	if (txn_id >= neworder_cnt + payment_cnt) return;
+
+	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+	EPIC_Access_Plan plan = out_plan[txn_id];
+
+	double h_amount = 0.0;
+	auto key = plan.key;
+	auto ver_idx = plan.version_index;
+	auto is_read_initial = plan.is_read_initial;
+	bool is_write = plan.is_write;
+
+	if (is_write) {
+		auto p_idx = plan.query_offset;
+		h_amount = payment_query[p_idx].p_h_amount;
+	}
+
+	double cur_d_tax{0.0};
+	double cur_d_ytd{0.0};
+
+	if (is_read_initial) {
+		cur_d_tax = tbl_district[key].D_TAX;
+		cur_d_ytd = tbl_district[key].D_YTD;
+		if (is_write) {
+			cur_d_ytd += h_amount;
+			scratchpad[ver_idx].d_tax = cur_d_tax;
+			scratchpad[ver_idx].d_ytd = cur_d_ytd;
+			scratchpad[ver_idx].readyFlag = true;
+		}
+	}
+	active.sync();
+	if (!is_read_initial) {
+		bool done = false;
+		while (!done) {
+			if (is_write) {
+				volatile auto flag_ptr = scratchpad[ver_idx - 1].readyFlag;
+				if (flag_ptr) {
+					cur_d_tax = scratchpad[ver_idx - 1].d_tax;
+					cur_d_ytd = scratchpad[ver_idx - 1].d_ytd;
+					cur_d_ytd += h_amount;
+					scratchpad[ver_idx].d_tax = cur_d_tax;
+					scratchpad[ver_idx].d_ytd = cur_d_ytd;
+					scratchpad[ver_idx].readyFlag = true;
+					done = true;
+				}
+			} else {
+				volatile auto flag_ptr = scratchpad[ver_idx].readyFlag;
+				if (flag_ptr) {
+					cur_d_tax = scratchpad[ver_idx].d_tax;
+					cur_d_ytd = scratchpad[ver_idx].d_ytd;
+					done = true;
+				}
+			}
+		}
+	}
 }
 
 __global__ void execute_customer_kernel(
@@ -988,6 +1095,68 @@ __global__ void execute_customer_kernel(
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	CUSTOMER_Table *tbl_customer) {
+	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
+	if (txn_id >= neworder_cnt + payment_cnt) return;
+
+	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+	EPIC_Access_Plan plan = out_plan[txn_id];
+
+	double h_amount = 0.0;
+	auto key = plan.key;
+	auto ver_idx = plan.version_index;
+	auto is_read_initial = plan.is_read_initial;
+	bool is_write = plan.is_write;
+
+	if (is_write) {
+		auto p_idx = plan.query_offset;
+		h_amount = payment_query[p_idx].p_h_amount;
+	}
+
+	double cur_c_balance{0.0};
+	uint64_t cur_c_payment_cnt{0};
+	double cur_c_ytd_payment{0.0};
+
+	if (is_read_initial) {
+		cur_c_balance = tbl_customer[key].C_BALANCE;
+		cur_c_payment_cnt = tbl_customer[key].C_PAYMENT_CNT;
+		cur_c_ytd_payment = tbl_customer[key].C_YTD_PAYMENT;
+		if (is_write) {
+			cur_c_ytd_payment += h_amount;
+			scratchpad[ver_idx].c_balance = cur_c_balance;
+			scratchpad[ver_idx].c_payment_cnt = cur_c_payment_cnt;
+			scratchpad[ver_idx].c_ytd_payment = cur_c_ytd_payment;
+			scratchpad[ver_idx].readyFlag = true;
+		}
+	}
+	active.sync();
+	if (!is_read_initial) {
+		bool done = false;
+		while (!done) {
+			if (is_write) {
+				volatile auto flag_ptr = scratchpad[ver_idx - 1].readyFlag;
+				if (flag_ptr) {
+					cur_c_balance = scratchpad[ver_idx - 1].c_balance;
+					cur_c_payment_cnt = scratchpad[ver_idx - 1].c_payment_cnt;
+					cur_c_ytd_payment = scratchpad[ver_idx - 1].c_ytd_payment;
+					cur_c_payment_cnt += 1;
+					cur_c_ytd_payment += h_amount;
+					scratchpad[ver_idx].c_balance = cur_c_balance;
+					scratchpad[ver_idx].c_payment_cnt = cur_c_payment_cnt;
+					scratchpad[ver_idx].c_ytd_payment = cur_c_ytd_payment;
+					scratchpad[ver_idx].readyFlag = true;
+					done = true;
+				}
+			} else {
+				volatile auto flag_ptr = scratchpad[ver_idx].readyFlag;
+				if (flag_ptr) {
+					cur_c_balance = scratchpad[ver_idx].c_balance;
+					cur_c_payment_cnt = scratchpad[ver_idx].c_payment_cnt;
+					cur_c_ytd_payment = scratchpad[ver_idx].c_ytd_payment;
+					done = true;
+				}
+			}
+		}
+	}
 }
 
 __global__ void execute_stock_kernel(
@@ -1001,4 +1170,77 @@ __global__ void execute_stock_kernel(
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	STOCK_Table *tbl_stock) {
+	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
+	if (txn_id >= neworder_cnt + payment_cnt) return;
+
+	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+	EPIC_Access_Plan plan = out_plan[txn_id];
+
+	double h_amount = 0.0;
+	auto key = plan.key;
+	auto ver_idx = plan.version_index;
+	auto is_read_initial = plan.is_read_initial;
+	bool is_write = plan.is_write;
+
+	if (is_write) {
+		auto p_idx = plan.query_offset;
+		h_amount = payment_query[p_idx].p_h_amount;
+	}
+
+	uint64_t cur_s_quantity{0};
+	uint64_t cur_s_ytd{0};
+	uint64_t cur_s_order_cnt{0};
+	uint64_t cur_s_remote_cnt{0};
+
+	if (is_read_initial) {
+		cur_s_quantity = tbl_stock[key].S_QUANTITY;
+		cur_s_ytd = tbl_stock[key].S_YTD;
+		cur_s_order_cnt = tbl_stock[key].S_ORDER_CNT;
+		cur_s_remote_cnt = tbl_stock[key].S_REMOTE_CNT;
+		if (is_write) {
+			cur_s_quantity -= h_amount;
+			cur_s_ytd += h_amount;
+			cur_s_order_cnt += 1;
+			cur_s_remote_cnt += 1;
+			scratchpad[ver_idx].s_quantity = cur_s_quantity;
+			scratchpad[ver_idx].s_ytd = cur_s_ytd;
+			scratchpad[ver_idx].s_order_cnt = cur_s_order_cnt;
+			scratchpad[ver_idx].s_remote_cnt = cur_s_remote_cnt;
+			scratchpad[ver_idx].readyFlag = true;
+		}
+	}
+	active.sync();
+	if (!is_read_initial) {
+		bool done = false;
+		while (!done) {
+			if (is_write) {
+				volatile auto flag_ptr = scratchpad[ver_idx - 1].readyFlag;
+				if (flag_ptr) {
+					cur_s_quantity = scratchpad[ver_idx - 1].s_quantity;
+					cur_s_ytd = scratchpad[ver_idx - 1].s_ytd;
+					cur_s_order_cnt = scratchpad[ver_idx - 1].s_order_cnt;
+					cur_s_remote_cnt = scratchpad[ver_idx - 1].s_remote_cnt;
+					cur_s_quantity -= h_amount;
+					cur_s_ytd += h_amount;
+					cur_s_order_cnt += 1;
+					cur_s_remote_cnt += 1;
+					scratchpad[ver_idx].s_quantity = cur_s_quantity;
+					scratchpad[ver_idx].s_ytd = cur_s_ytd;
+					scratchpad[ver_idx].s_order_cnt = cur_s_order_cnt;
+					scratchpad[ver_idx].s_remote_cnt = cur_s_order_cnt;
+					scratchpad[ver_idx].readyFlag = true;
+					done = true;
+				}
+			} else {
+				volatile auto flag_ptr = scratchpad[ver_idx].readyFlag;
+				if (flag_ptr) {
+					cur_s_quantity = scratchpad[ver_idx].s_quantity;
+					cur_s_ytd = scratchpad[ver_idx].s_ytd;
+					cur_s_order_cnt = scratchpad[ver_idx].s_order_cnt;
+					cur_s_remote_cnt = scratchpad[ver_idx].s_remote_cnt;
+					done = true;
+				}
+			}
+		}
+	}
 }
