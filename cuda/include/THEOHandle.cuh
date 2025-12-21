@@ -99,10 +99,10 @@ private:
 	THEO_neworder_result *neworder_results_d_{nullptr};
 	THEO_payment_result *payment_results_d_{nullptr};
 
-	YCSB_query *ycsb_query_d_{nullptr};
-
 	THEO_Txn_Aux *txn_aux_h_{nullptr};
 	THEO_Txn_Aux *txn_aux_d_{nullptr};
+
+	YCSB_query *ycsb_query_d_{nullptr};
 
 	void clear_auxiliary_struct();
 };

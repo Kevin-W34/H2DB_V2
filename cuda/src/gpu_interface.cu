@@ -153,7 +153,6 @@ void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
 			std::cout << "Unsupported currently" << std::endl;
 		} else if (config.selected_cc == THEO) {
 			static_cast<THEOHandle *>(gpu_handle)->import_ycsb(export_queries);
-			std::cout << "Unsupported currently" << std::endl;
 		} else {
 			std::cout << "Invalid CC" << std::endl;
 		}

@@ -128,6 +128,7 @@ public:
 		  queries_(GetMemoryResource()),
 		  zipf_gen_(zipf_gen) {
 		batch_size_ = wl->GetConfig().batch_size;
+		queries_.reserve(batch_size_);
 	}
 
 	void Init() override {

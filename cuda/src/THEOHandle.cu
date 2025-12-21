@@ -86,7 +86,7 @@ void THEOHandle::import_ycsb(void *export_queries) {
 	auto start = std::chrono::high_resolution_clock::now();
 
 	CUDA_CHECK(cudaMemcpyAsync(ycsb_query_d_, export_queries,
-		batch_size_ * sizeof(YCSB_Table), cudaMemcpyHostToDevice,copy_stream_));
+		batch_size_ * sizeof(YCSB_query), cudaMemcpyHostToDevice,copy_stream_));
 
 	auto stop = std::chrono::high_resolution_clock::now();
 	copy_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
