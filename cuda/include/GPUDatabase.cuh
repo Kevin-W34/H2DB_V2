@@ -6,6 +6,10 @@
 #include "tpcc_config.h"
 #include "tpcc_query.h"
 
+#include "ycsb_schema.h"
+#include "ycsb_config.h"
+#include "ycsb_query.h"
+
 struct WorkloadConfig;
 
 class TPCCGPUDatabase {
@@ -108,5 +112,4 @@ public:
 
 private:
 };
-
 #endif //GPUDATABASE_CUH

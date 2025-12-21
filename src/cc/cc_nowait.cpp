@@ -1,4 +1,4 @@
-#include "CC_NOWAIT.h"
+#include "cc_nowait.h"
 
 RC CC_NOWAIT::read_impl(void *header_ptr, void *data_ptr, size_t data_size, void *out_buffer) {
 	auto *header = static_cast<NOWAITHeader *>(header_ptr);

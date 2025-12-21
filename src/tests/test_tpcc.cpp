@@ -21,7 +21,6 @@ void test_tpcc(const WorkloadConfig &config) {
 				run_cpu_tpcc<SILOHeader>(config);
 				std::cout << "CC Mode is SILO" << std::endl;
 			} else if (config.selected_cc == TWOPL) {
-				// run_cpu_tpcc<TwoPLHeader>(config);
 				std::cout << "TWO PL not supported yet" << std::endl;
 			} else if (config.selected_cc == HSTORE) {
 				std::cout << "HSTORE not supported yet" << std::endl;
