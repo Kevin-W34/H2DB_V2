@@ -16,6 +16,7 @@ void init_gpu_db(const WorkloadConfig &config, void *&gpu_db_handle) {
 	if (config.benchmark == TPCC) {
 		gpu_db_handle = new TPCCGPUDatabase(config);
 	} else if (config.benchmark == YCSB) {
+		gpu_db_handle = new YCSBGPUDatabase(config);
 	} else {
 		std::cout << "Invalid Benchmark" << std::endl;
 	}
@@ -25,7 +26,7 @@ void clear_gpu_db(const WorkloadConfig &config, void *gpu_db_handle) {
 	if (config.benchmark == TPCC) {
 		delete static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 	} else if (config.benchmark == YCSB) {
-		std::cout << "This is the unique task of TPCC" << std::endl;
+		delete static_cast<YCSBGPUDatabase *>(gpu_db_handle);
 	} else {
 		std::cout << "Invalid Benchmark" << std::endl;
 	}
