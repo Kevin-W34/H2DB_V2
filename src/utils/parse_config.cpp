@@ -24,12 +24,12 @@ void print_help() {
 WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
-	config.selected_cc = NO_WAIT;
-	config.scale_factor = 4;
+	config.selected_cc = THEO;
+	config.scale_factor = 1;
 	config.num_threads = 4;
 	config.duration_seconds = 10;
-	config.benchmark = TPCC;
-	config.use_gpu = false;
+	config.benchmark = YCSB;
+	config.use_gpu = true;
 	config.batch_size = 1024;
 	config.txn_rate = 0.5;
 	config.txn_dist = 0.5;
@@ -57,7 +57,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 			if (i + 1 < argc) config.txn_rate = std::stof(argv[++i]);
 		} else if (arg == "--txn-dist") {
 			if (i + 1 < argc) config.txn_dist = std::stof(argv[++i]);
-		}else if (arg == "--read-ratio") {
+		} else if (arg == "--read-ratio") {
 			if (i + 1 < argc) config.read_ratio = std::stof(argv[++i]);
 		} else {
 			std::cerr << "Unknown argument: " << arg << std::endl;

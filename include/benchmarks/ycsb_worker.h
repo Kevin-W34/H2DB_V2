@@ -71,13 +71,8 @@ protected:
 		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 			YCSB_Request &req = query_.requests[i];
 
-			// 1. 生成 Key (使用 Zipfian 分布)
 			req.key = zipf_gen_->Next(rng_);
 
-			// 2. 决定操作类型 (Read 或 Update)
-			// 假设 config.read_ratio 是 0.0 到 1.0 (例如 0.5)
-			// 如果 rng_.RandomDouble() < read_ratio 则为 READ，否则为 UPDATE
-			// 这里假设 config 中有 read_ratio 字段
 			double r = rng_.RandomDouble();
 			if (r < config.read_ratio) {
 				req.op = YCSB_OP::READ;
@@ -85,10 +80,6 @@ protected:
 				req.op = YCSB_OP::UPDATE;
 			}
 
-			// 3. 决定涉及的字段
-			// 标准 YCSB 可能读写所有字段，或者特定字段。
-			// 这里随机选择一个字段进行更新，或者读取。
-			// 如果需要访问整行，逻辑需要在 Execute 阶段处理。
 			req.field_id = rng_.Uniform(0, YCSB_FIELD_COUNT - 1);
 		}
 
@@ -97,12 +88,37 @@ protected:
 	}
 
 	bool RunQuery() {
+		auto ycsb_db = static_cast<YCSBDatabase<HeaderPolicy> *>(db_);
+		if (!ycsb_db)throw std::runtime_error("Invalid Database Type");
+		auto start = std::chrono::high_resolution_clock::now();
+		RC rc = {};
+		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
+			YCSB_Request &req = query_.requests[i];
+			YCSB_Table row = {};
+			// 伪代码示例
+			auto ycsb_key = req.key;
+			auto ycsb_handle = ycsb_db->template get_table<YCSB_Table, HeaderPolicy, Table_CHM>("ycsb")
+					->get_row(MakeYCSBKey(ycsb_key));
+			if (req.op == YCSB_OP::READ) {
+				rc = cc_manager_->read(ycsb_handle, row);
+			} else if (req.op == YCSB_OP::UPDATE) {
+				rc = cc_manager_->update(ycsb_handle, row);
+			} else {
+			}
+
+			if (rc == RC::ABORT) {
+				return false;
+			}
+		}
+
+		auto stop = std::chrono::high_resolution_clock::now();
+		stats_.exec_time += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
 		return true;
 	}
 };
 
-inline static std::atomic<bool> glb_running_flag{false};
-inline static std::mutex glb_running_mtx;
+inline static std::atomic<bool> glb_ycsb_running_flag{false};
+inline static std::mutex glb_ycsb_running_mtx;
 
 template<typename HeaderPolicy>
 class YCSBGpuWorker : public Worker {
@@ -215,7 +231,7 @@ protected:
 
 		// 锁
 		{
-			std::lock_guard lock(glb_running_mtx);
+			std::lock_guard lock(glb_ycsb_running_mtx);
 
 			run_gpu(workload_->GetConfig(), gpu_handle_,
 			        db_->get_gpu_db_handle());

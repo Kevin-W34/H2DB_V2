@@ -59,6 +59,8 @@ public:
 
 	void import_tpcc(void *export_queries, TPCC_OP type);
 
+	void import_ycsb(void *export_queries);
+
 	void print_stats();
 
 	void run(void *gpu_db_handle);
@@ -67,6 +69,7 @@ public:
 
 private:
 	WorkloadConfig config_;
+
 	cudaStream_t copy_stream_;
 	cudaStream_t exec_stream_;
 
@@ -95,6 +98,8 @@ private:
 	TPCC_Payment_query *payment_query_d_{nullptr};
 	THEO_neworder_result *neworder_results_d_{nullptr};
 	THEO_payment_result *payment_results_d_{nullptr};
+
+	YCSB_query *ycsb_query_d_{nullptr};
 
 	THEO_Txn_Aux *txn_aux_h_{nullptr};
 	THEO_Txn_Aux *txn_aux_d_{nullptr};

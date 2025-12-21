@@ -414,7 +414,7 @@ protected:
 };
 
 inline static std::atomic<bool> glb_running_flag{false};
-inline static std::mutex glb_running_mtx;
+inline static std::mutex glb_tpcc_running_mtx;
 
 template<typename HeaderPolicy>
 class TPCCGpuWorker : public Worker {
@@ -613,7 +613,7 @@ protected:
 		                    TPCC_OP::PAYMENT, gpu_handle_);
 		// 锁
 		{
-			std::lock_guard lock(glb_running_mtx);
+			std::lock_guard lock(glb_tpcc_running_mtx);
 
 			run_gpu(workload_->GetConfig(), gpu_handle_,
 			        db_->get_gpu_db_handle());
