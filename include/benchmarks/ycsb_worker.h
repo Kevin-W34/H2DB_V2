@@ -12,6 +12,7 @@
 
 template<typename HeaderPolicy>
 class YCSBCpuWorker : public Worker {
+public:
 	YCSBCpuWorker(uint32_t id, Workload *workload, Database *db, ScrambledZipfianGenerator *zipf_gen)
 		: Worker(id, workload, db), zipf_gen_(zipf_gen) {
 	}
