@@ -13,14 +13,16 @@ template<class HeaderPolicy>
 class YCSBCPUWorkload : public Workload {
 public:
 	YCSBCPUWorkload(const WorkloadConfig &config, Database *db)
-		: Workload(config, db) {
+		: Workload(config, db),
+		  zipf_gen_(0, config.scale_factor * YCSB_SF - 1, config.txn_dist) {
 	}
 
 protected:
 	YCSBRandom rng_;
+	ScrambledZipfianGenerator zipf_gen_;
 
 	std::unique_ptr<Worker> CreateWorker(uint32_t id) override {
-		return std::make_unique<YCSBCpuWorker<HeaderPolicy> >(id, this, db_);
+		return std::make_unique<YCSBCpuWorker<HeaderPolicy> >(id, this, db_, zipf_gen_);
 	}
 
 	void LoadData() override {
@@ -52,14 +54,16 @@ template<class HeaderPolicy>
 class YCSBGPUWorkload : public Workload {
 public:
 	YCSBGPUWorkload(const WorkloadConfig &config, Database *db)
-		: Workload(config, db) {
+		: Workload(config, db),
+		  zipf_gen_(0, config.scale_factor * YCSB_SF - 1, config.txn_dist) {
 	}
 
 protected:
 	YCSBRandom rng_;
+	ScrambledZipfianGenerator zipf_gen_;
 
 	std::unique_ptr<Worker> CreateWorker(uint32_t id) override {
-		return std::make_unique<YCSBGpuWorker<HeaderPolicy> >(id, this, db_);
+		return std::make_unique<YCSBGpuWorker<HeaderPolicy> >(id, this, db_, zipf_gen_);
 	}
 
 	void LoadData() override {

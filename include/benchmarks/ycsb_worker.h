@@ -12,8 +12,8 @@
 
 template<typename HeaderPolicy>
 class YCSBCpuWorker : public Worker {
-	YCSBCpuWorker(uint32_t id, Workload *workload, Database *db)
-		: Worker(id, workload, db) {
+	YCSBCpuWorker(uint32_t id, Workload *workload, Database *db, ScrambledZipfianGenerator *zipf_gen)
+		: Worker(id, workload, db), zipf_gen_(zipf_gen) {
 	}
 
 	void Init() override {
@@ -35,6 +35,7 @@ class YCSBCpuWorker : public Worker {
 protected:
 	YCSBRandom rng_{};
 	YCSB_query query_{};
+	ScrambledZipfianGenerator *zipf_gen_;
 
 	void RunBenchmark() override {
 		while (running_.load(std::memory_order_acquire)) {
@@ -80,9 +81,10 @@ inline static std::mutex glb_running_mtx;
 template<typename HeaderPolicy>
 class YCSBGpuWorker : public Worker {
 public:
-	YCSBGpuWorker(uint32_t id, Workload *wl, Database *db)
+	YCSBGpuWorker(uint32_t id, Workload *wl, Database *db, ScrambledZipfianGenerator *zipf_gen)
 		: Worker(id, wl, db),
-		  queries_(GetMemoryResource()) {
+		  queries_(GetMemoryResource()),
+		  zipf_gen_(zipf_gen) {
 		batch_size_ = wl->GetConfig().batch_size;
 	}
 
@@ -113,6 +115,8 @@ public:
 protected:
 	YCSBRandom rng_; // 假设的随机数类
 	std::pmr::vector<YCSB_query> queries_;
+	ScrambledZipfianGenerator *zipf_gen_;
+
 	uint32_t batch_size_{0};
 	uint32_t commit_cnt_{0};
 	uint32_t abort_cnt_{0};

@@ -142,9 +142,6 @@ public:
 		// eta = (1 - (2/n)^(1-theta)) / (1 - zeta(2)/zeta(n))
 		eta_ = (1.0 - std::pow(2.0 / items_, 1.0 - theta_)) /
 		       (1.0 - zeta_2_theta_ / zetan_);
-
-		// 预计算下一步需要的常数
-		step_denom_ = eta_ * items_;
 	}
 
 	// 获取下一个 Zipfian 随机数
@@ -213,7 +210,6 @@ private:
 	double zetan_;
 	double eta_;
 	double zeta_2_theta_;
-	double step_denom_; // 没用到，可以移除，或者用于优化公式
 };
 
 // ==========================================
@@ -238,7 +234,7 @@ public:
 		: base_(min), items_(max - min + 1), gen_(min, max, zipfian_constant) {
 	}
 
-	uint64_t Next(YCSBRandom& rng) {
+	uint64_t Next(YCSBRandom &rng) {
 		// 1. 获取一个 Zipfian 分布的数 (偏向 min)
 		uint64_t zipf_val = gen_.Next(rng);
 
@@ -248,7 +244,7 @@ public:
 		uint64_t hashed = FNVHash64(zipf_val);
 
 		// 3. 映射回 [min, max]
-		return base_ + (hashed % items_);
+		return base_ + hashed % items_;
 	}
 
 private:

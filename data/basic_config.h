@@ -13,5 +13,7 @@ enum BENCHMARK {
 	YCSB
 };
 
+constexpr uint32_t YCSB_SF = 1'000'000;
+
 
 #endif //BASIC_CONFIG_H
