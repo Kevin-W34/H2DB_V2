@@ -51,23 +51,16 @@ protected:
 	static YCSB_Table GenerateRow(uint64_t key, YCSBRandom &rng) {
 		YCSB_Table row;
 		row.Y_KEY = key;
-
-		// 填充10个字段
-		// 注意：由于字段名是硬编码的，这里使用指针算术或宏是比较通用的做法，
-		// 或者为了安全，逐个赋值。鉴于 struct 布局是连续的：
-		char *fields_ptr = row.Y_FIELD0;
-		for (int i = 0; i < YCSB_FIELD_COUNT; ++i) {
-			// 生成随机字符串
-			std::string random_str = rng.RandomString(YCSB_FIELD_SIZE);
-
-			// 复制到对应的 FIELD 数组中，确保不溢出
-			std::memset(fields_ptr, 0, YCSB_FIELD_SIZE);
-			std::memcpy(fields_ptr, random_str.c_str(),
-			            std::min(static_cast<size_t>(YCSB_FIELD_SIZE), random_str.size()));
-
-			// 移动到下一个字段
-			fields_ptr += YCSB_FIELD_SIZE;
-		}
+		std::memset(row.Y_FIELD0, 0, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD1, 1, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD2, 2, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD3, 3, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD4, 4, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD5, 5, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD6, 6, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD7, 7, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD8, 8, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD9, 9, YCSB_FIELD_SIZE);
 		return row;
 	}
 
