@@ -106,6 +106,41 @@ protected:
 	void LoadData() override {
 		auto ycsb_db = static_cast<YCSBDatabase<HeaderPolicy> *>(db_);
 		if (!ycsb_db)throw std::runtime_error("Invalid Database Type");
+		uint64_t table_size = this->config_.scale_factor * YCSB_SF_UNIT_SIZE;
+		// 或者直接使用 items_ (zipf_gen 的范围)
+
+		std::vector<YCSB_Table> data;
+		data.reserve(table_size);
+
+		YCSBRandom rng(0); // 确定性种子用于加载数据
+
+		std::cout << "[YCSB] Generating " << table_size << " rows..." << std::endl;
+		for (uint64_t k = 0; k < table_size; ++k) {
+			data.push_back(GenerateRow(k, rng));
+		}
+
+		// 批量插入并构建索引
+		std::cout << "[YCSB] Bulk loading..." << std::endl;
+		ycsb_db->BulkLoad(ycsb_db->tbl_ycsb_, data, [](const YCSB_Table &t) { return t.Y_KEY; });
+		std::cout << "[YCSB] Data loaded." << std::endl;
+	}
+
+	// 辅助函数：生成一行随机数据
+	static YCSB_Table GenerateRow(uint64_t key, YCSBRandom &rng) {
+		YCSB_Table row;
+		row.Y_KEY = key;
+		std::memset(row.Y_FIELD0, 0, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD1, 1, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD2, 2, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD3, 3, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD4, 4, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD5, 5, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD6, 6, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD7, 7, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD8, 8, YCSB_FIELD_SIZE);
+		std::memset(row.Y_FIELD9, 9, YCSB_FIELD_SIZE);
+
+		return row;
 	}
 
 	void CalculateAndReportStats() override {

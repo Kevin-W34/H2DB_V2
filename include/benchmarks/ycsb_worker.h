@@ -216,18 +216,9 @@ protected:
 		// 锁
 		{
 			std::lock_guard lock(glb_running_mtx);
-			// if (workload_->GetConfig().benchmark == TPCC) {
-			// 	import_queries(workload_->GetConfig(), neworder_queries_.data(),
-			// 	               TPCC_OP::NEWORDER, gpu_handle_);
-			// 	import_queries(workload_->GetConfig(), payment_queries_.data(),
-			// 	               TPCC_OP::PAYMENT, gpu_handle_);
-			// } else if (workload_->GetConfig().benchmark == YCSB) {
-			// } else {
-			// }
+
 			run_gpu(workload_->GetConfig(), gpu_handle_,
 			        db_->get_gpu_db_handle());
-			// get_gpu_results(workload_->GetConfig(), gpu_handle_,
-			//                 commit_cnt_, abort_cnt_);
 		}
 
 		get_gpu_results(workload_->GetConfig(), gpu_handle_,
