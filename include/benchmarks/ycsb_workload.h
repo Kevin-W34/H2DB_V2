@@ -1,6 +1,6 @@
 #pragma once
 
-#ifndef H2DB_V2_YCSB_WORKLOAD_H
-#define H2DB_V2_YCSB_WORKLOAD_H
+#ifndef YCSB_WORKLOAD_H
+#define YCSB_WORKLOAD_H
 
-#endif //H2DB_V2_YCSB_WORKLOAD_H
+#endif //YCSB_WORKLOAD_H
