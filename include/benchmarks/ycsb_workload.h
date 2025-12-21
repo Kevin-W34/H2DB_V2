@@ -61,6 +61,7 @@ protected:
 		std::memset(row.Y_FIELD7, 7, YCSB_FIELD_SIZE);
 		std::memset(row.Y_FIELD8, 8, YCSB_FIELD_SIZE);
 		std::memset(row.Y_FIELD9, 9, YCSB_FIELD_SIZE);
+
 		return row;
 	}
 
