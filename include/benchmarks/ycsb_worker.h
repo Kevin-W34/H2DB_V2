@@ -3,7 +3,6 @@
 #ifndef YCSB_WORKER_H
 #define YCSB_WORKER_H
 
-
 #include "cc_factory.h"
 #include "worker.h"
 #include "ycsb_database.h"
@@ -39,13 +38,39 @@ protected:
 
 	void RunBenchmark() override {
 		while (running_.load(std::memory_order_acquire)) {
+			// 1. 事务开始前重置内存池
+			ResetMemoryPool();
+
+			// 2. 生成随机事务类型
+			bool commit = false;
+
+			cc_manager_->begin();
+			GenerateQuery();
+			commit = RunQuery();
+
+			if (commit) {
+				commit = cc_manager_->commit();
+			}
+
+			if (commit) {
+				++stats_.commits;
+			} else {
+				cc_manager_->abort();
+				++stats_.aborts;
+			}
 		}
 	}
 
 	void GenerateQuery() {
+		auto start = std::chrono::high_resolution_clock::now();
+		std::memset(&query_, 0, sizeof(YCSB_query));
+		const auto &config = workload_->GetConfig();
+		auto stop = std::chrono::high_resolution_clock::now();
+		stats_.gen_time += std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start).count();
 	}
 
-	void RunQuery() {
+	bool RunQuery() {
+		return true;
 	}
 };
 
@@ -98,6 +123,30 @@ protected:
 	uint64_t run_time_{0};
 
 	void RunBenchmark() override {
+		while (running_.load(std::memory_order_acquire)) {
+			// 1. 事务开始前重置内存池
+			ResetMemoryPool();
+			auto start = std::chrono::high_resolution_clock::now();
+			for (auto i = 0; i < batch_size_; ++i) {
+				GenerateQuery();
+			}
+			auto flag = std::chrono::high_resolution_clock::now();
+			RunTxnOnGPU();
+			auto stop = std::chrono::high_resolution_clock::now();
+			stats_.gen_time += std::chrono::duration_cast<std::chrono::nanoseconds>(flag - start).count();
+			stats_.exec_time += std::chrono::duration_cast<std::chrono::microseconds>(stop - flag).count();
+
+			stats_.commits += commit_cnt_;
+			stats_.aborts += abort_cnt_;
+
+			commit_cnt_ = 0;
+			abort_cnt_ = 0;
+
+			txn_id_ = 0;
+
+			++batch_cnt_;
+			queries_.clear();
+		}
 	}
 
 	void GenerateQuery() {
