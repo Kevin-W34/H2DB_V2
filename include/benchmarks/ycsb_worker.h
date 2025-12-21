@@ -66,6 +66,31 @@ protected:
 		auto start = std::chrono::high_resolution_clock::now();
 		std::memset(&query_, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
+
+		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
+			YCSB_Request &req = query_.requests[i];
+
+			// 1. 生成 Key (使用 Zipfian 分布)
+			req.key = zipf_gen_->Next(rng_);
+
+			// 2. 决定操作类型 (Read 或 Update)
+			// 假设 config.read_ratio 是 0.0 到 1.0 (例如 0.5)
+			// 如果 rng_.RandomDouble() < read_ratio 则为 READ，否则为 UPDATE
+			// 这里假设 config 中有 read_ratio 字段
+			double r = rng_.RandomDouble();
+			if (r < config.txn_rate) {
+				req.op = YCSB_OP::READ;
+			} else {
+				req.op = YCSB_OP::UPDATE;
+			}
+
+			// 3. 决定涉及的字段
+			// 标准 YCSB 可能读写所有字段，或者特定字段。
+			// 这里随机选择一个字段进行更新，或者读取。
+			// 如果需要访问整行，逻辑需要在 Execute 阶段处理。
+			req.field_id = rng_.Uniform(0, YCSB_FIELD_COUNT - 1);
+		}
+
 		auto stop = std::chrono::high_resolution_clock::now();
 		stats_.gen_time += std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start).count();
 	}
@@ -154,9 +179,58 @@ protected:
 	}
 
 	void GenerateQuery() {
+		YCSB_query query = {};
+		const auto &config = workload_->GetConfig();
+
+		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
+			YCSB_Request &req = query.requests[i];
+
+			// 1. 生成 Key (使用 Zipfian 分布)
+			req.key = zipf_gen_->Next(rng_);
+
+			// 2. 决定操作类型 (Read 或 Update)
+			// 假设 config.read_ratio 是 0.0 到 1.0 (例如 0.5)
+			// 如果 rng_.RandomDouble() < read_ratio 则为 READ，否则为 UPDATE
+			// 这里假设 config 中有 read_ratio 字段
+			double r = rng_.RandomDouble();
+			if (r < config.txn_rate) {
+				req.op = YCSB_OP::READ;
+			} else {
+				req.op = YCSB_OP::UPDATE;
+			}
+
+			// 3. 决定涉及的字段
+			// 标准 YCSB 可能读写所有字段，或者特定字段。
+			// 这里随机选择一个字段进行更新，或者读取。
+			// 如果需要访问整行，逻辑需要在 Execute 阶段处理。
+			req.field_id = rng_.Uniform(0, YCSB_FIELD_COUNT - 1);
+		}
+		query.txn_id = txn_id_++;
+		queries_.push_back(query);
 	}
 
 	void RunTxnOnGPU() {
+		import_ycsb_queries(workload_->GetConfig(), queries_.data(), gpu_handle_);
+
+		// 锁
+		{
+			std::lock_guard lock(glb_running_mtx);
+			// if (workload_->GetConfig().benchmark == TPCC) {
+			// 	import_queries(workload_->GetConfig(), neworder_queries_.data(),
+			// 	               TPCC_OP::NEWORDER, gpu_handle_);
+			// 	import_queries(workload_->GetConfig(), payment_queries_.data(),
+			// 	               TPCC_OP::PAYMENT, gpu_handle_);
+			// } else if (workload_->GetConfig().benchmark == YCSB) {
+			// } else {
+			// }
+			run_gpu(workload_->GetConfig(), gpu_handle_,
+			        db_->get_gpu_db_handle());
+			// get_gpu_results(workload_->GetConfig(), gpu_handle_,
+			//                 commit_cnt_, abort_cnt_);
+		}
+
+		get_gpu_results(workload_->GetConfig(), gpu_handle_,
+		                commit_cnt_, abort_cnt_);
 	}
 };
 

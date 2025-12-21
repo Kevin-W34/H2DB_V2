@@ -514,39 +514,38 @@ protected:
 	}
 
 	void GenNeworder() {
-		TPCC_Neworder_query neworder_query_;
-		std::memset(&neworder_query_, 0, sizeof(TPCC_Neworder_query));
+		TPCC_Neworder_query neworder_query = {};
 		// 2. 获取配置
 		const auto &config = workload_->GetConfig();
 		uint32_t scale_factor = config.scale_factor;
 		// 3. 生成基础 ID
-		neworder_query_.no_w_id = rng_.Uniform(1, scale_factor);
-		neworder_query_.no_d_id = rng_.Uniform(1, DIST_PER_WH);
-		neworder_query_.no_c_id = rng_.NURand(1023, 1, CUST_PER_DIST);
-		neworder_query_.no_ol_cnt = rng_.Uniform(MIN_OL_CNT, MAX_OL_CNT);
+		neworder_query.no_w_id = rng_.Uniform(1, scale_factor);
+		neworder_query.no_d_id = rng_.Uniform(1, DIST_PER_WH);
+		neworder_query.no_c_id = rng_.NURand(1023, 1, CUST_PER_DIST);
+		neworder_query.no_ol_cnt = rng_.Uniform(MIN_OL_CNT, MAX_OL_CNT);
 
-		neworder_query_.no_all_local = true;
+		neworder_query.no_all_local = true;
 		// 5. 生成 Order Lines
 		// 这里我们直接填充 neworder_query_ 中的固定大小数组，完全不需要 vector
-		for (uint32_t i = 0; i < neworder_query_.no_ol_cnt; ++i) {
-			neworder_query_.no_i_id[i] = rng_.NURand(8191, 1, MAX_ITEMS);
+		for (uint32_t i = 0; i < neworder_query.no_ol_cnt; ++i) {
+			neworder_query.no_i_id[i] = rng_.NURand(8191, 1, MAX_ITEMS);
 			// Supply Warehouse ID 生成
 			if (rng_.Uniform(1, 100) == 1 && scale_factor > 1) {
 				uint32_t remote_w_id;
 				do {
 					remote_w_id = rng_.Uniform(1, scale_factor);
-				} while (remote_w_id == neworder_query_.no_w_id);
+				} while (remote_w_id == neworder_query.no_w_id);
 
-				neworder_query_.no_s_w_id[i] = remote_w_id;
-				neworder_query_.no_all_local = false;
+				neworder_query.no_s_w_id[i] = remote_w_id;
+				neworder_query.no_all_local = false;
 			} else {
-				neworder_query_.no_s_w_id[i] = neworder_query_.no_w_id;
+				neworder_query.no_s_w_id[i] = neworder_query.no_w_id;
 			}
 			// Quantity
-			neworder_query_.no_qty[i] = rng_.Uniform(1, 10);
+			neworder_query.no_qty[i] = rng_.Uniform(1, 10);
 		}
-		neworder_query_.txn_id = txn_id_++;
-		neworder_queries_.push_back(neworder_query_);
+		neworder_query.txn_id = txn_id_++;
+		neworder_queries_.push_back(neworder_query);
 	}
 
 	void GenPayment() {
@@ -608,14 +607,10 @@ protected:
 	}
 
 	void RunTxnOnGPU() {
-		if (workload_->GetConfig().benchmark == TPCC) {
-			import_queries(workload_->GetConfig(), neworder_queries_.data(),
-			               TPCC_OP::NEWORDER, gpu_handle_);
-			import_queries(workload_->GetConfig(), payment_queries_.data(),
-			               TPCC_OP::PAYMENT, gpu_handle_);
-		} else if (workload_->GetConfig().benchmark == YCSB) {
-		} else {
-		}
+		import_tpcc_queries(workload_->GetConfig(), neworder_queries_.data(),
+		                    TPCC_OP::NEWORDER, gpu_handle_);
+		import_tpcc_queries(workload_->GetConfig(), payment_queries_.data(),
+		                    TPCC_OP::PAYMENT, gpu_handle_);
 		// 锁
 		{
 			std::lock_guard lock(glb_running_mtx);

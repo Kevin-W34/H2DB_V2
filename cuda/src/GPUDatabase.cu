@@ -212,3 +212,20 @@ __device__ uint64_t TPCCGPUDatabase::MakeStockKey(uint32_t w_id, uint32_t i_id) 
 __device__ uint64_t TPCCGPUDatabase::MakeItemKey(uint32_t i_id) {
 	return i_id - 1;
 }
+
+YCSBGPUDatabase::YCSBGPUDatabase(const WorkloadConfig &config)
+	: tbl_ycsb_size_(config.scale_factor * YCSB_SF_UNIT_SIZE) {
+	CUDA_CHECK(cudaMalloc(&tbl_ycsb_d_, tbl_ycsb_size_ * sizeof(YCSB_Table)));
+	tbl_ycsb_ = new YCSB_Table[tbl_ycsb_size_];
+}
+
+YCSBGPUDatabase::~YCSBGPUDatabase() {
+	delete[] tbl_ycsb_;
+	CUDA_CHECK(cudaFree(tbl_ycsb_d_));
+}
+
+void YCSBGPUDatabase::import(const void *export_data) {
+	std::memcpy(tbl_ycsb_, export_data, tbl_ycsb_size_ * sizeof(YCSB_Table));
+	CUDA_CHECK(cudaMemcpy(tbl_ycsb_d_, export_data,
+		tbl_ycsb_size_ * sizeof(YCSB_Table), cudaMemcpyHostToDevice));
+}

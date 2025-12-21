@@ -47,7 +47,7 @@ public:
 		init_gpu_db(config_, gpu_db_handle_);
 		auto export_ycsb =
 				tbl_ycsb_->export_all();
-		import_db(config_, export_ycsb.data(), YCSB_SCHEMA::YCSB, gpu_db_handle_);
+		import_ycsb_db(config_, export_ycsb.data(), gpu_db_handle_);
 		auto stop = std::chrono::high_resolution_clock::now();
 		auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(stop - start).count();
 		std::cout << "[YCSB Database] PrepareGpuResources time: " << dur << " ms" << std::endl;

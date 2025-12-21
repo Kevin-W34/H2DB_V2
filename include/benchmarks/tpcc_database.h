@@ -121,19 +121,19 @@ public:
 		init_gpu_db(config_, gpu_db_handle_);
 		auto export_warehouse =
 				tbl_warehouse_->export_all();
-		import_db(config_, export_warehouse.data(), TPCC_SCHEMA::WAREHOUSE, gpu_db_handle_);
+		import_tpcc_db(config_, export_warehouse.data(), TPCC_SCHEMA::WAREHOUSE, gpu_db_handle_);
 		auto export_district =
 				tbl_district_->export_all();
-		import_db(config_, export_district.data(), TPCC_SCHEMA::DISTRICT, gpu_db_handle_);
+		import_tpcc_db(config_, export_district.data(), TPCC_SCHEMA::DISTRICT, gpu_db_handle_);
 		auto export_customer =
 				tbl_customer_->export_all();
-		import_db(config_, export_customer.data(), TPCC_SCHEMA::CUSTOMER, gpu_db_handle_);
+		import_tpcc_db(config_, export_customer.data(), TPCC_SCHEMA::CUSTOMER, gpu_db_handle_);
 		auto export_stock =
 				tbl_stock_->export_all();
-		import_db(config_, export_stock.data(), TPCC_SCHEMA::STOCK, gpu_db_handle_);
+		import_tpcc_db(config_, export_stock.data(), TPCC_SCHEMA::STOCK, gpu_db_handle_);
 		auto export_item =
 				tbl_item_->export_all();
-		import_db(config_, export_item.data(), TPCC_SCHEMA::ITEM, gpu_db_handle_);
+		import_tpcc_db(config_, export_item.data(), TPCC_SCHEMA::ITEM, gpu_db_handle_);
 		init_clast_index(config_, gpu_db_handle_);
 		auto stop = std::chrono::high_resolution_clock::now();
 		auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(stop - start).count();

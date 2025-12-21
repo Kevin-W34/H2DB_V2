@@ -57,7 +57,7 @@ THEOHandle::~THEOHandle() {
 	PrintGpuMemoryUsage();
 }
 
-void THEOHandle::import(void *export_queries, TPCC_OP type) {
+void THEOHandle::import_tpcc(void *export_queries, TPCC_OP type) {
 	auto start = std::chrono::high_resolution_clock::now();
 	if (type == TPCC_OP::NEWORDER) {
 		CUDA_CHECK(cudaMemcpyAsync(neworder_query_d_, export_queries,

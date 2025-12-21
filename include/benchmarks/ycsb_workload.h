@@ -14,7 +14,7 @@ class YCSBCPUWorkload : public Workload {
 public:
 	YCSBCPUWorkload(const WorkloadConfig &config, Database *db)
 		: Workload(config, db),
-		  zipf_gen_(0, config.scale_factor * YCSB_SF - 1, config.txn_dist) {
+		  zipf_gen_(0, config.scale_factor * YCSB_SF_UNIT_SIZE - 1, config.txn_dist) {
 	}
 
 protected:
@@ -22,10 +22,53 @@ protected:
 	ScrambledZipfianGenerator zipf_gen_;
 
 	std::unique_ptr<Worker> CreateWorker(uint32_t id) override {
-		return std::make_unique<YCSBCpuWorker<HeaderPolicy> >(id, this, db_, zipf_gen_);
+		return std::make_unique<YCSBCpuWorker<HeaderPolicy> >(id, this, db_, &zipf_gen_);
 	}
 
 	void LoadData() override {
+		auto ycsb_db = static_cast<YCSBDatabase<HeaderPolicy> *>(db_);
+		if (!ycsb_db)throw std::runtime_error("Invalid Database Type");
+		uint64_t table_size = this->config_.scale_factor * YCSB_SF_UNIT_SIZE;
+		// 或者直接使用 items_ (zipf_gen 的范围)
+
+		std::vector<YCSB_Table> data;
+		data.reserve(table_size);
+
+		YCSBRandom rng(0); // 确定性种子用于加载数据
+
+		std::cout << "[YCSB] Generating " << table_size << " rows..." << std::endl;
+		for (uint64_t k = 0; k < table_size; ++k) {
+			data.push_back(GenerateRow(k, rng));
+		}
+
+		// 批量插入并构建索引
+		std::cout << "[YCSB] Bulk loading..." << std::endl;
+		ycsb_db->BulkLoad(ycsb_db->tbl_ycsb_, data, [](const YCSB_Table &t) { return t.Y_KEY; });
+		std::cout << "[YCSB] Data loaded." << std::endl;
+	}
+
+	// 辅助函数：生成一行随机数据
+	static YCSB_Table GenerateRow(uint64_t key, YCSBRandom &rng) {
+		YCSB_Table row;
+		row.Y_KEY = key;
+
+		// 填充10个字段
+		// 注意：由于字段名是硬编码的，这里使用指针算术或宏是比较通用的做法，
+		// 或者为了安全，逐个赋值。鉴于 struct 布局是连续的：
+		char *fields_ptr = row.Y_FIELD0;
+		for (int i = 0; i < YCSB_FIELD_COUNT; ++i) {
+			// 生成随机字符串
+			std::string random_str = rng.RandomString(YCSB_FIELD_SIZE);
+
+			// 复制到对应的 FIELD 数组中，确保不溢出
+			std::memset(fields_ptr, 0, YCSB_FIELD_SIZE);
+			std::memcpy(fields_ptr, random_str.c_str(),
+			            std::min(static_cast<size_t>(YCSB_FIELD_SIZE), random_str.size()));
+
+			// 移动到下一个字段
+			fields_ptr += YCSB_FIELD_SIZE;
+		}
+		return row;
 	}
 
 	void CalculateAndReportStats() override {
@@ -55,7 +98,7 @@ class YCSBGPUWorkload : public Workload {
 public:
 	YCSBGPUWorkload(const WorkloadConfig &config, Database *db)
 		: Workload(config, db),
-		  zipf_gen_(0, config.scale_factor * YCSB_SF - 1, config.txn_dist) {
+		  zipf_gen_(0, config.scale_factor * YCSB_SF_UNIT_SIZE - 1, config.txn_dist) {
 	}
 
 protected:
@@ -63,7 +106,7 @@ protected:
 	ScrambledZipfianGenerator zipf_gen_;
 
 	std::unique_ptr<Worker> CreateWorker(uint32_t id) override {
-		return std::make_unique<YCSBGpuWorker<HeaderPolicy> >(id, this, db_, zipf_gen_);
+		return std::make_unique<YCSBGpuWorker<HeaderPolicy> >(id, this, db_, &zipf_gen_);
 	}
 
 	void LoadData() override {

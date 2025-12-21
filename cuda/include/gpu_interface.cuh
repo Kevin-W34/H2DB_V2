@@ -15,8 +15,11 @@ void init_gpu_db(const WorkloadConfig &config, void *&gpu_db_handle);
 
 void clear_gpu_db(const WorkloadConfig &config, void *gpu_db_handle);
 
-void import_db(const WorkloadConfig &config, void *export_data,
-               TPCC_SCHEMA type, void *gpu_db_handle);
+void import_tpcc_db(const WorkloadConfig &config, void *export_data,
+                    TPCC_SCHEMA type, void *gpu_db_handle);
+
+void import_ycsb_db(const WorkloadConfig &config, void *export_data,
+                    void *gpu_db_handle);
 
 void init_clast_index(const WorkloadConfig &config, void *gpu_handle);
 
@@ -26,8 +29,11 @@ void clear_gpu(const WorkloadConfig &config, void *gpu_handle);
 
 void print_gpu_stats(const WorkloadConfig &config, void *gpu_handle);
 
-void import_queries(const WorkloadConfig &config, void *export_queries,
-                    TPCC_OP type, void *gpu_handle);
+void import_tpcc_queries(const WorkloadConfig &config, void *export_queries,
+                         TPCC_OP type, void *gpu_handle);
+
+void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
+                         void *gpu_handle);
 
 void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle);
 

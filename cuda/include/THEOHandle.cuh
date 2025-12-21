@@ -57,7 +57,7 @@ public:
 
 	~THEOHandle();
 
-	void import(void *export_queries, TPCC_OP type);
+	void import_tpcc(void *export_queries, TPCC_OP type);
 
 	void print_stats();
 

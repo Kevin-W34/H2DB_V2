@@ -110,6 +110,16 @@ public:
 
 	~YCSBGPUDatabase();
 
+	void import(const void *export_data);
+
+	YCSB_Table *get_ycsb_cpu() { return tbl_ycsb_; }
+
+	YCSB_Table *get_ycsb() { return tbl_ycsb_d_; }
+
 private:
+	YCSB_Table *tbl_ycsb_{nullptr};
+	size_t tbl_ycsb_size_{0};
+
+	YCSB_Table *tbl_ycsb_d_{nullptr};
 };
 #endif //GPUDATABASE_CUH

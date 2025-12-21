@@ -185,7 +185,7 @@ SUBStreamHandle::~SUBStreamHandle() {
 	PrintGpuMemoryUsage();
 }
 
-void SUBStreamHandle::import(void *export_queries, TPCC_OP type) {
+void SUBStreamHandle::import_tpcc(void *export_queries, TPCC_OP type) {
 	auto start = std::chrono::high_resolution_clock::now();
 	if (type == TPCC_OP::NEWORDER) {
 		neworder_query_h_ = static_cast<TPCC_Neworder_query *>(export_queries);

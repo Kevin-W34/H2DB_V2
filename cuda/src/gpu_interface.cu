@@ -31,15 +31,21 @@ void clear_gpu_db(const WorkloadConfig &config, void *gpu_db_handle) {
 	}
 }
 
-void import_db(const WorkloadConfig &config, void *export_data,
-               TPCC_SCHEMA type, void *gpu_db_handle) {
-	if (config.benchmark == TPCC) {
-		static_cast<TPCCGPUDatabase *>(gpu_db_handle)->import(export_data, type);
-	} else if (config.benchmark == YCSB) {
-		std::cout << "This is the unique task of TPCC" << std::endl;
-	} else {
-		std::cout << "Invalid Benchmark" << std::endl;
-	}
+void import_tpcc_db(const WorkloadConfig &config, void *export_data,
+                    TPCC_SCHEMA type, void *gpu_db_handle) {
+	// if (config.benchmark == TPCC) {
+	static_cast<TPCCGPUDatabase *>(gpu_db_handle)->import(export_data, type);
+	// } else if (config.benchmark == YCSB) {
+	// 	// static_cast<YCSBGPUDatabase *>(gpu_db_handle)->import(export_data, type);
+	// 	std::cout << "This is the unique task of TPCC" << std::endl;
+	// } else {
+	// 	std::cout << "Invalid Benchmark" << std::endl;
+	// }
+}
+
+void import_ycsb_db(const WorkloadConfig &config, void *export_data,
+                    void *gpu_db_handle) {
+	static_cast<YCSBGPUDatabase *>(gpu_db_handle)->import(export_data);
 }
 
 void init_clast_index(const WorkloadConfig &config, void *gpu_handle) {
@@ -112,21 +118,48 @@ void print_gpu_stats(const WorkloadConfig &config, void *gpu_handle) {
 	}
 }
 
-void import_queries(const WorkloadConfig &config, void *export_queries,
-                    TPCC_OP type, void *gpu_handle) {
+void import_tpcc_queries(const WorkloadConfig &config, void *export_queries,
+                         TPCC_OP type, void *gpu_handle) {
 	if (config.use_gpu) {
 		if (config.selected_cc == LTPG) {
-			static_cast<LTPGHandle *>(gpu_handle)->import(export_queries, type);
+			static_cast<LTPGHandle *>(gpu_handle)->import_tpcc(export_queries, type);
 		} else if (config.selected_cc == GACCO) {
-			static_cast<GACCOHandle *>(gpu_handle)->import(export_queries, type);
+			static_cast<GACCOHandle *>(gpu_handle)->import_tpcc(export_queries, type);
 		} else if (config.selected_cc == SUB) {
-			static_cast<SUBHandle *>(gpu_handle)->import(export_queries, type);
+			static_cast<SUBHandle *>(gpu_handle)->import_tpcc(export_queries, type);
 		} else if (config.selected_cc == SUBSTREAM) {
-			static_cast<SUBStreamHandle *>(gpu_handle)->import(export_queries, type);
+			static_cast<SUBStreamHandle *>(gpu_handle)->import_tpcc(export_queries, type);
 		} else if (config.selected_cc == EPIC) {
-			static_cast<EPICHandle *>(gpu_handle)->import(export_queries, type);
+			static_cast<EPICHandle *>(gpu_handle)->import_tpcc(export_queries, type);
 		} else if (config.selected_cc == THEO) {
-			static_cast<THEOHandle *>(gpu_handle)->import(export_queries, type);
+			static_cast<THEOHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+		} else {
+			std::cout << "Invalid CC" << std::endl;
+		}
+	}
+}
+
+void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
+                         void *gpu_handle) {
+	if (config.use_gpu) {
+		if (config.selected_cc == LTPG) {
+			// static_cast<LTPGHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			std::cout << "Unsupported currently" << std::endl;
+		} else if (config.selected_cc == GACCO) {
+			// static_cast<GACCOHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			std::cout << "Unsupported currently" << std::endl;
+		} else if (config.selected_cc == SUB) {
+			// static_cast<SUBHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			std::cout << "Unsupported currently" << std::endl;
+		} else if (config.selected_cc == SUBSTREAM) {
+			// static_cast<SUBStreamHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			std::cout << "Unsupported currently" << std::endl;
+		} else if (config.selected_cc == EPIC) {
+			// static_cast<EPICHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			std::cout << "Unsupported currently" << std::endl;
+		} else if (config.selected_cc == THEO) {
+			// static_cast<THEOHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			std::cout << "Unsupported currently" << std::endl;
 		} else {
 			std::cout << "Invalid CC" << std::endl;
 		}
