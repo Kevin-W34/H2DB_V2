@@ -79,7 +79,7 @@ protected:
 			// 如果 rng_.RandomDouble() < read_ratio 则为 READ，否则为 UPDATE
 			// 这里假设 config 中有 read_ratio 字段
 			double r = rng_.RandomDouble();
-			if (r < config.txn_rate) {
+			if (r < config.read_ratio) {
 				req.op = YCSB_OP::READ;
 			} else {
 				req.op = YCSB_OP::UPDATE;
@@ -194,7 +194,7 @@ protected:
 			// 如果 rng_.RandomDouble() < read_ratio 则为 READ，否则为 UPDATE
 			// 这里假设 config 中有 read_ratio 字段
 			double r = rng_.RandomDouble();
-			if (r < config.txn_rate) {
+			if (r < config.read_ratio) {
 				req.op = YCSB_OP::READ;
 			} else {
 				req.op = YCSB_OP::UPDATE;

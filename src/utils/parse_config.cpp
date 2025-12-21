@@ -17,6 +17,7 @@ void print_help() {
 			<< "  --batch-size <int>      Set GPU batch size (default: 1024)" << std::endl
 			<< "  --txn-rate <float>      Set transaction rate (default: 0.5)" << std::endl
 			<< "  --txn-dist <float>      Set distribution of transactions (default: 0.5)" << std::endl
+			<< "  --read-ratio <float>      Set read reatio (default: 0.5)" << std::endl
 			<< "  --help                  Show this help message" << std::endl;
 }
 
@@ -32,6 +33,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	config.batch_size = 1024;
 	config.txn_rate = 0.5;
 	config.txn_dist = 0.5;
+	config.read_ratio = 0.5;
 	config.gpu_device_cnt = 1;
 	config.gpu_device_id[0] = 0;
 	// 2. 解析命令行参数
@@ -55,6 +57,8 @@ WorkloadConfig parse_config(int argc, char **argv) {
 			if (i + 1 < argc) config.txn_rate = std::stof(argv[++i]);
 		} else if (arg == "--txn-dist") {
 			if (i + 1 < argc) config.txn_dist = std::stof(argv[++i]);
+		}else if (arg == "--read-ratio") {
+			if (i + 1 < argc) config.read_ratio = std::stof(argv[++i]);
 		} else {
 			std::cerr << "Unknown argument: " << arg << std::endl;
 		}

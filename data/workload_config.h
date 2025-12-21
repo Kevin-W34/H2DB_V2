@@ -24,6 +24,7 @@ struct alignas(16) WorkloadConfig {
 	int gpu_device_id[MAX_GPU_SIZE];
 	int gpu_device_cnt;
 	bool use_gpu;
+	float read_ratio;
 	float txn_dist;
 	WorkloadStats stats;
 };
@@ -52,7 +53,7 @@ inline void print_config(const WorkloadConfig &config) {
 		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.txn_rate * 100.0
 				<< "% (NewOrder)" << std::endl;
 	} else {
-		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.txn_rate * 100.0
+		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.read_ratio * 100.0
 				<< "% (Read operation)" << std::endl;
 	}
 
