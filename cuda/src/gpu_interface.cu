@@ -33,14 +33,7 @@ void clear_gpu_db(const WorkloadConfig &config, void *gpu_db_handle) {
 
 void import_tpcc_db(const WorkloadConfig &config, void *export_data,
                     TPCC_SCHEMA type, void *gpu_db_handle) {
-	// if (config.benchmark == TPCC) {
 	static_cast<TPCCGPUDatabase *>(gpu_db_handle)->import(export_data, type);
-	// } else if (config.benchmark == YCSB) {
-	// 	// static_cast<YCSBGPUDatabase *>(gpu_db_handle)->import(export_data, type);
-	// 	std::cout << "This is the unique task of TPCC" << std::endl;
-	// } else {
-	// 	std::cout << "Invalid Benchmark" << std::endl;
-	// }
 }
 
 void import_ycsb_db(const WorkloadConfig &config, void *export_data,
