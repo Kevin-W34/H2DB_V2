@@ -468,7 +468,7 @@ protected:
 	uint32_t batch_cnt_{0};
 	uint32_t txn_id_{0};
 
-	void *gpu_handle_;
+	void *gpu_handle_{nullptr};
 	uint64_t run_time_{0};
 
 	void RunBenchmark() override {
