@@ -221,7 +221,7 @@ protected:
 			// 标准 YCSB 可能读写所有字段，或者特定字段。
 			// 这里随机选择一个字段进行更新，或者读取。
 			// 如果需要访问整行，逻辑需要在 Execute 阶段处理。
-			req.field_id = rng_.Uniform(0, YCSB_FIELD_COUNT - 1);
+			// req.field_id = rng_.Uniform(0, YCSB_FIELD_COUNT - 1);
 		}
 		query.txn_id = txn_id_++;
 		queries_.push_back(query);
