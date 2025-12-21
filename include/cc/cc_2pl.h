@@ -38,32 +38,23 @@ public:
 	// =========================================================
 	// 读操作实现
 	// =========================================================
-	RC read_impl(void *header_ptr, void *data_ptr, size_t data_size, void *out_buffer) override {
-		return RC::OK;
-	}
+	RC read_impl(void *header_ptr, void *data_ptr, size_t data_size, void *out_buffer) override;
 
 	// =========================================================
 	// 写操作实现 (Local Write)
 	// =========================================================
-	RC update_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) override {
-		return RC::OK;
-	}
+	RC update_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) override;
 
-	RC insert_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) override {
-		return RC::OK;
-	}
+
+	RC insert_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) override;
 
 	// [实现] 删除操作
-	RC delete_impl(void *header_ptr) override {
-		return RC::OK;
-	}
+	RC delete_impl(void *header_ptr) override;
 
 	// =========================================================
 	// 提交逻辑
 	// =========================================================
-	bool commit() override {
-		return true;
-	}
+	bool commit() override;
 
 private:
 	// 锁类型定义

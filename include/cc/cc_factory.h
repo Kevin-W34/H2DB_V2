@@ -2,6 +2,7 @@
 
 #ifndef CC_FACTORY_H
 #define CC_FACTORY_H
+#include "cc_2pl.h"
 #include "cc_config.h"
 #include "cc_headers.h"
 #include "cc_ltpg.h"
@@ -19,7 +20,7 @@ inline void register_cc(const WorkloadConfig &config, CCManager *&cc) {
 		if (config.selected_cc == SILO) {
 			cc = new CC_SILO();
 		} else if (config.selected_cc == TWO_PL) {
-			std::cout << "TWO_PL not supported yet" << std::endl;
+			cc = new CC_2PL();
 		} else if (config.selected_cc == HSTORE) {
 			std::cout << "HSTORE not supported yet" << std::endl;
 		} else if (config.selected_cc == TICTOC) {
