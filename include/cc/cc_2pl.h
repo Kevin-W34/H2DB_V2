@@ -89,27 +89,89 @@ private:
 	// --- 内部辅助函数 ---
 
 	// 尝试获取共享锁 (Reader)
-	bool try_lock_shared(TwoPLHeader *header);
+	bool try_lock_shared(TwoPLHeader *header) {
+		uint64_t old_val = header->lock_info.load(std::memory_order_relaxed);
+		while (true) {
+			// 检查是否有写锁 (最高位)
+			if (old_val & WRITER_BIT) {
+				return false; // 有写锁，获取失败
+			}
+			// 尝试增加读者计数
+			uint64_t new_val = old_val + 1;
+			// 检查计数溢出 (虽然 63位很难溢出)
+			if ((new_val & WRITER_BIT) != 0) return false;
+
+			if (header->lock_info.compare_exchange_weak(old_val, new_val, std::memory_order_acquire,
+			                                            std::memory_order_relaxed)) {
+				return true;
+			}
+			// CAS 失败会自动更新 old_val，继续循环
+		}
+	}
 
 	// 尝试获取排他锁 (Writer)
-	bool try_lock_exclusive(TwoPLHeader *header);
+	bool try_lock_exclusive(TwoPLHeader *header) {
+		uint64_t old_val = header->lock_info.load(std::memory_order_relaxed);
+		// 必须完全无锁 (0) 才能获取 X 锁
+		// 优化：如果有读者，且只有我一个读者，应该走 upgrade 逻辑。
+		// 但 try_lock_exclusive 通常用于初始获取。
+		if (old_val != 0) return false;
+
+		// CAS 0 -> WRITER_BIT
+		return header->lock_info.compare_exchange_strong(old_val, WRITER_BIT, std::memory_order_acquire,
+		                                                 std::memory_order_relaxed);
+	}
 
 	// 尝试将持有的共享锁升级为排他锁 (S -> X)
-	bool try_upgrade_lock(TwoPLHeader *header);
+	bool try_upgrade_lock(TwoPLHeader *header) {
+		// 升级前提：我已经持有 S 锁，所以 lock_info 至少为 1。
+		// 成功条件：lock_info == 1 (说明只有我这一个读者)
+		// 目标：lock_info = WRITER_BIT (清除读者计数，设置写位)
+
+		uint64_t expected = 1;
+		if (header->lock_info.compare_exchange_strong(expected, WRITER_BIT, std::memory_order_acquire,
+		                                              std::memory_order_relaxed)) {
+			return true;
+		}
+		// 如果 expected 变了 (例如变成了 2)，说明有其他读者，升级失败
+		return false;
+	}
 
 	// 释放锁
-	void unlock_shared(TwoPLHeader *header);
+	void unlock_shared(TwoPLHeader *header) {
+		header->lock_info.fetch_sub(1, std::memory_order_release);
+	}
 
-	void unlock_exclusive(TwoPLHeader *header);
+	void unlock_exclusive(TwoPLHeader *header) {
+		header->lock_info.store(0, std::memory_order_release);
+	}
 
 	// 检查是否已经持有锁
-	AccessElement *find_lock(TwoPLHeader *header);
+	AccessElement *find_lock(TwoPLHeader *header) {
+		for (auto &elem: access_set_) {
+			if (elem.header == header) return &elem;
+		}
+		return nullptr;
+	}
 
 	// 检查是否在写缓冲中
-	WriteElement *find_write(TwoPLHeader *header);
+	WriteElement *find_write(TwoPLHeader *header) {
+		for (auto &elem: write_set_) {
+			if (elem.header == header) return &elem;
+		}
+		return nullptr;
+	}
 
 	// 统一释放所有锁
-	void release_all_locks();
+	void release_all_locks() {
+		for (const auto &elem: access_set_) {
+			if (elem.type == LockType::SHARED) {
+				unlock_shared(elem.header);
+			} else {
+				unlock_exclusive(elem.header);
+			}
+		}
+	}
 };
 
 #endif //CC_2PL_H
