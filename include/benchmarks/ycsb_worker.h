@@ -80,7 +80,7 @@ protected:
 				req.op = YCSB_OP::UPDATE;
 			}
 
-			req.field_id = rng_.Uniform(0, YCSB_FIELD_COUNT - 1);
+			// req.field_id = rng_.Uniform(0, YCSB_FIELD_COUNT - 1);
 		}
 
 		auto stop = std::chrono::high_resolution_clock::now();
