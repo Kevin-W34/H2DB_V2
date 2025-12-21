@@ -37,7 +37,7 @@ inline void register_cc(const WorkloadConfig &config, CCManager *&cc) {
 		if (config.selected_cc == LTPG) {
 			cc = new CC_LTPG();
 		} else if (config.selected_cc == GACCO) {
-			cc == new CC_GACCO();
+			cc = new CC_GACCO();
 		} else if (config.selected_cc == SUB) {
 			cc = new CC_SUB();
 		} else if (config.selected_cc == SUBSTREAM) {
