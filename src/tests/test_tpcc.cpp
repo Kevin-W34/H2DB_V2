@@ -20,7 +20,7 @@ void test_tpcc(const WorkloadConfig &config) {
 			if (config.selected_cc == SILO) {
 				std::cout << "CC Mode is SILO" << std::endl;
 				run_cpu_tpcc<SILOHeader>(config);
-			} else if (config.selected_cc == TWO_PL) {
+			} else if (config.selected_cc == TWOPL) {
 				std::cout << "CC Mode is Two PL" << std::endl;
 				run_cpu_tpcc<TwoPLHeader>(config);
 			} else if (config.selected_cc == HSTORE) {

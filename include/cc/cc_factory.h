@@ -19,7 +19,7 @@ inline void register_cc(const WorkloadConfig &config, CCManager *&cc) {
 	if (!config.use_gpu) {
 		if (config.selected_cc == SILO) {
 			cc = new CC_SILO();
-		} else if (config.selected_cc == TWO_PL) {
+		} else if (config.selected_cc == TWOPL) {
 			cc = new CC_2PL();
 		} else if (config.selected_cc == HSTORE) {
 			std::cout << "HSTORE not supported yet" << std::endl;
