@@ -7,7 +7,6 @@
 #include "tpcc_config.h"
 
 struct alignas(16) TPCC_Neworder_query {
-	BasicInfo info;
 	uint32_t no_w_id; // 仓库ID
 	uint32_t no_d_id; // 区域ID
 	uint32_t no_c_id; // 客户ID
@@ -21,7 +20,6 @@ struct alignas(16) TPCC_Neworder_query {
 };
 
 struct alignas(16) TPCC_Payment_query {
-	BasicInfo info;
 	uint32_t p_w_id; // 仓库ID
 	uint32_t p_d_id; // 区域ID
 	uint32_t p_c_id; // 客户ID

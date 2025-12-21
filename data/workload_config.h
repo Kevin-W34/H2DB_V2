@@ -24,6 +24,7 @@ struct alignas(16) WorkloadConfig {
 	int gpu_device_id[MAX_GPU_SIZE];
 	int gpu_device_cnt;
 	bool use_gpu;
+	float txn_dist;
 	WorkloadStats stats;
 };
 
@@ -39,6 +40,7 @@ inline void print_config(const WorkloadConfig &config) {
 			std::endl;
 	std::cout << std::left << std::setw(width) << "Benchmark:" << config.benchmark << std::endl;
 	std::cout << std::left << std::setw(width) << "Worker Threads:" << config.num_threads << std::endl;
+	std::cout << std::left << std::setw(width) << "Transaction distribution:" << config.txn_dist << std::endl;
 
 	// 区分是按事务数量跑还是按时间跑
 	if (config.duration_seconds > 0) {
@@ -46,11 +48,17 @@ inline void print_config(const WorkloadConfig &config) {
 	} else {
 		std::cout << std::left << std::setw(width) << "Target Transactions:" << config.num_transactions << std::endl;
 	}
-	std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.txn_rate * 100.0 << "% (NewOrder)" <<
-			std::endl;
+	if (config.benchmark == TPCC) {
+		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.txn_rate * 100.0
+				<< "% (NewOrder)" << std::endl;
+	} else {
+		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.txn_rate * 100.0
+				<< "% (Read operation)" << std::endl;
+	}
 
 	std::cout << std::left << std::setw(width) << "Execution Mode:" << (config.use_gpu ? "GPU / Hybrid" : "CPU Only") <<
 			std::endl;
+
 	if (config.use_gpu) {
 		std::cout << std::left << std::setw(width) << "GPU Batch Size:" << config.batch_size << std::endl;
 		std::cout << std::left << std::setw(width) << "GPU Device Count:" << config.gpu_device_cnt << std::endl;

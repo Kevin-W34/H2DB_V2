@@ -9,12 +9,14 @@ void print_help() {
 	std::cout << "Usage: ./tpcc_test [options]" << std::endl
 			<< "Options:" << std::endl
 			<< "  --cc                    Set concurrency control method (default: 0)" << std::endl
-			<< "  --scale-factor <int>    Set TPC-C Scale Factor (default: 4)" << std::endl
+			<< "  --scale-factor <int>    Set TPC-C Scale Factor (default: 4) or YCSB Scale Factor (default: 1)"
+			<< std::endl
 			<< "  --threads <int>         Set number of worker threads (default: 4)" << std::endl
 			<< "  --duration <int>        Set benchmark duration in seconds (default: 10)" << std::endl
 			<< "  --use-gpu <0|1>         Enable GPU (default: 0)" << std::endl
-			<< "  --batch-size <int>      Set GPU batch size (default: 4096)" << std::endl
+			<< "  --batch-size <int>      Set GPU batch size (default: 1024)" << std::endl
 			<< "  --txn-rate <float>      Set transaction rate (default: 0.5)" << std::endl
+			<< "  --txn-dist <float>      Set distribution of transactions (default: 0.5)" << std::endl
 			<< "  --help                  Show this help message" << std::endl;
 }
 
@@ -29,6 +31,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	config.use_gpu = false;
 	config.batch_size = 1024;
 	config.txn_rate = 0.5;
+	config.txn_dist = 0.5;
 	config.gpu_device_cnt = 1;
 	config.gpu_device_id[0] = 0;
 	// 2. 解析命令行参数
@@ -50,6 +53,8 @@ WorkloadConfig parse_config(int argc, char **argv) {
 			if (i + 1 < argc) config.batch_size = std::stoi(argv[++i]);
 		} else if (arg == "--txn-rate") {
 			if (i + 1 < argc) config.txn_rate = std::stof(argv[++i]);
+		} else if (arg == "--txn-dist") {
+			if (i + 1 < argc) config.txn_dist = std::stof(argv[++i]);
 		} else {
 			std::cerr << "Unknown argument: " << arg << std::endl;
 		}
