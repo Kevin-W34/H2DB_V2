@@ -8,7 +8,7 @@
 #include "basic_config.h"
 
 enum class YCSB_SCHEMA {
-	USER
+	YCSB
 };
 
 // ==========================================
