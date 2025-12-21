@@ -122,6 +122,34 @@ struct alignas(16) TwoPLHeader {
 	}
 };
 
+// ==========================================
+// 2PL Header (悲观锁)
+// ==========================================
+struct alignas(16) NOWAITHeader {
+	std::atomic<uint32_t> latch_word{0};
+
+	// 压缩空间：我们可以利用 padding，或者单独开一个 bool
+	// 这里为了简单直观，单独定义 atomic<bool>
+	std::atomic<bool> tombstone_{false};
+
+	// 逻辑锁信息
+	std::atomic<uint64_t> lock_info{0};
+
+	void reset() {
+		latch_word.store(0, std::memory_order_relaxed);
+		tombstone_.store(false, std::memory_order_relaxed);
+		lock_info.store(0, std::memory_order_relaxed);
+	}
+
+	void mark_deleted() {
+		tombstone_.store(true, std::memory_order_release);
+	}
+
+	bool is_deleted() const {
+		return tombstone_.load(std::memory_order_acquire);
+	}
+};
+
 struct alignas(16) LTPGHeader {
 	// 使用 atomic 保证标记操作的线程可见性
 	std::atomic<bool> tombstone_{false};

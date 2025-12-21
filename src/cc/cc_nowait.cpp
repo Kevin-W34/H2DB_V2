@@ -1,7 +1,7 @@
-#include "cc_2pl.h"
+#include "CC_NOWAIT.h"
 
-RC CC_2PL::read_impl(void *header_ptr, void *data_ptr, size_t data_size, void *out_buffer) {
-	auto *header = static_cast<TwoPLHeader *>(header_ptr);
+RC CC_NOWAIT::read_impl(void *header_ptr, void *data_ptr, size_t data_size, void *out_buffer) {
+	auto *header = static_cast<NOWAITHeader *>(header_ptr);
 
 	// 1. Read-Your-Own-Writes: 检查是否在写集中
 	WriteElement *w_elem = find_write(header);
@@ -46,8 +46,8 @@ RC CC_2PL::read_impl(void *header_ptr, void *data_ptr, size_t data_size, void *o
 // =========================================================
 // 写操作实现 (Local Write)
 // =========================================================
-RC CC_2PL::update_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) {
-	auto *header = static_cast<TwoPLHeader *>(header_ptr);
+RC CC_NOWAIT::update_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) {
+	auto *header = static_cast<NOWAITHeader *>(header_ptr);
 
 	// 1. 检查锁状态
 	AccessElement *lock_elem = find_lock(header);
@@ -94,8 +94,8 @@ RC CC_2PL::update_impl(void *header_ptr, void *data_ptr, size_t data_size, const
 	return RC::OK;
 }
 
-RC CC_2PL::insert_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) {
-	auto *header = static_cast<TwoPLHeader *>(header_ptr);
+RC CC_NOWAIT::insert_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) {
+	auto *header = static_cast<NOWAITHeader *>(header_ptr);
 
 	// 对于 Insert，通常数据是新分配的，还没有被别人看到。
 	// 但为了统一管理，我们依然获取 X 锁。
@@ -123,8 +123,8 @@ RC CC_2PL::insert_impl(void *header_ptr, void *data_ptr, size_t data_size, const
 }
 
 // [实现] 删除操作
-RC CC_2PL::delete_impl(void *header_ptr) {
-	auto *header = static_cast<TwoPLHeader *>(header_ptr);
+RC CC_NOWAIT::delete_impl(void *header_ptr) {
+	auto *header = static_cast<NOWAITHeader *>(header_ptr);
 
 	// 1. 获取/升级 X 锁
 	AccessElement *lock_elem = find_lock(header);
@@ -151,7 +151,7 @@ RC CC_2PL::delete_impl(void *header_ptr) {
 // =========================================================
 // 提交逻辑
 // =========================================================
-bool CC_2PL::commit() {
+bool CC_NOWAIT::commit() {
 	// 1. 将写集应用到数据库 (Write Phase)
 	for (const auto &item : write_set_) {
 		if (item.type == WriteType::DELETE) {
@@ -163,10 +163,10 @@ bool CC_2PL::commit() {
 			// 如果是重用之前的 DELETE 槽位，这步很重要
 			if (item.type == WriteType::INSERT) {
 				// Assuming basic header structure allows tombstone access via atomic
-				// TwoPLHeader has tombstone_
+				// NOWAITHeader has tombstone_
 				std::atomic_thread_fence(std::memory_order_release); // 保证数据写入可见
-				// 注意：TwoPLHeader 没有显式 unmark_deleted，这里假设可以直接操作或复用 reset/store
-				// 根据 cc_headers.h，TwoPLHeader 有 tombstone_ 但没有 unmark_deleted 方法
+				// 注意：NOWAITHeader 没有显式 unmark_deleted，这里假设可以直接操作或复用 reset/store
+				// 根据 cc_headers.h，NOWAITHeader 有 tombstone_ 但没有 unmark_deleted 方法
 				// 我们使用 reset() 的逻辑或者直接 store
 				item.header->tombstone_.store(false, std::memory_order_release);
 			}

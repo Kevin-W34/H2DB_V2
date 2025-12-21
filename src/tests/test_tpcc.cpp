@@ -18,11 +18,11 @@ void test_tpcc(const WorkloadConfig &config) {
 
 		if (!config.use_gpu) {
 			if (config.selected_cc == SILO) {
-				std::cout << "CC Mode is SILO" << std::endl;
 				run_cpu_tpcc<SILOHeader>(config);
+				std::cout << "CC Mode is SILO" << std::endl;
 			} else if (config.selected_cc == TWOPL) {
-				std::cout << "CC Mode is Two PL" << std::endl;
-				run_cpu_tpcc<TwoPLHeader>(config);
+				// run_cpu_tpcc<TwoPLHeader>(config);
+				std::cout << "TWO PL not supported yet" << std::endl;
 			} else if (config.selected_cc == HSTORE) {
 				std::cout << "HSTORE not supported yet" << std::endl;
 			} else if (config.selected_cc == TICTOC) {
@@ -30,7 +30,8 @@ void test_tpcc(const WorkloadConfig &config) {
 			} else if (config.selected_cc == WAIT_DIE) {
 				std::cout << "WAIT_DIE not supported yet" << std::endl;
 			} else if (config.selected_cc == NO_WAIT) {
-				std::cout << "NO_WAIT not supported yet" << std::endl;
+				run_cpu_tpcc<NOWAITHeader>(config);
+				std::cout << "CC Mode is NO_WAIT" << std::endl;
 			} else if (config.selected_cc == WOUND_WAIT) {
 				std::cout << "WOUND_WAIT not supported yet" << std::endl;
 			} else {

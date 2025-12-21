@@ -1,8 +1,7 @@
 #pragma once
 
-#ifndef CC_2PL_H
-#define CC_2PL_H
-
+#ifndef CC_NOWAIT_H
+#define CC_NOWAIT_H
 
 #include <vector>
 #include <algorithm>
@@ -11,9 +10,9 @@
 #include "cc_manager.h"
 #include "row.h" // 包含 RowHandle
 
-class CC_2PL : public CCManager {
+class CC_NOWAIT : public CCManager {
 public:
-	CC_2PL() : CCManager() {
+	CC_NOWAIT() : CCManager() {
 		// 初始化内存池资源
 		auto *resource = TxnMemoryPool::GetThreadLocalInstance().get_resource();
 		access_set_ = std::pmr::vector<AccessElement>(resource);
@@ -67,7 +66,7 @@ private:
 
 	// 记录已获取的锁
 	struct AccessElement {
-		TwoPLHeader *header;
+		NOWAITHeader *header;
 		LockType type;
 	};
 
@@ -75,7 +74,7 @@ private:
 	enum class WriteType { UPDATE, INSERT, DELETE };
 
 	struct WriteElement {
-		TwoPLHeader *header;
+		NOWAITHeader *header;
 		void *new_data_ptr; // 本地数据副本
 		void *db_data_ptr; // 指向数据库真实数据的指针
 		size_t data_size;
@@ -89,7 +88,7 @@ private:
 	// --- 内部辅助函数 ---
 
 	// 尝试获取共享锁 (Reader)
-	bool try_lock_shared(TwoPLHeader *header) {
+	bool try_lock_shared(NOWAITHeader *header) {
 		uint64_t old_val = header->lock_info.load(std::memory_order_relaxed);
 		while (true) {
 			// 检查是否有写锁 (最高位)
@@ -110,7 +109,7 @@ private:
 	}
 
 	// 尝试获取排他锁 (Writer)
-	bool try_lock_exclusive(TwoPLHeader *header) {
+	bool try_lock_exclusive(NOWAITHeader *header) {
 		uint64_t old_val = header->lock_info.load(std::memory_order_relaxed);
 		// 必须完全无锁 (0) 才能获取 X 锁
 		// 优化：如果有读者，且只有我一个读者，应该走 upgrade 逻辑。
@@ -123,7 +122,7 @@ private:
 	}
 
 	// 尝试将持有的共享锁升级为排他锁 (S -> X)
-	bool try_upgrade_lock(TwoPLHeader *header) {
+	bool try_upgrade_lock(NOWAITHeader *header) {
 		// 升级前提：我已经持有 S 锁，所以 lock_info 至少为 1。
 		// 成功条件：lock_info == 1 (说明只有我这一个读者)
 		// 目标：lock_info = WRITER_BIT (清除读者计数，设置写位)
@@ -138,16 +137,16 @@ private:
 	}
 
 	// 释放锁
-	void unlock_shared(TwoPLHeader *header) {
+	void unlock_shared(NOWAITHeader *header) {
 		header->lock_info.fetch_sub(1, std::memory_order_release);
 	}
 
-	void unlock_exclusive(TwoPLHeader *header) {
+	void unlock_exclusive(NOWAITHeader *header) {
 		header->lock_info.store(0, std::memory_order_release);
 	}
 
 	// 检查是否已经持有锁
-	AccessElement *find_lock(TwoPLHeader *header) {
+	AccessElement *find_lock(NOWAITHeader *header) {
 		for (auto &elem: access_set_) {
 			if (elem.header == header) return &elem;
 		}
@@ -155,7 +154,7 @@ private:
 	}
 
 	// 检查是否在写缓冲中
-	WriteElement *find_write(TwoPLHeader *header) {
+	WriteElement *find_write(NOWAITHeader *header) {
 		for (auto &elem: write_set_) {
 			if (elem.header == header) return &elem;
 		}

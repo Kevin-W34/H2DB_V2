@@ -21,7 +21,7 @@ void print_help() {
 WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
-	config.selected_cc = TWOPL;
+	config.selected_cc = NO_WAIT;
 	config.scale_factor = 4;
 	config.num_threads = 4;
 	config.duration_seconds = 10;
