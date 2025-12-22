@@ -1138,7 +1138,8 @@ __global__ void exec_neworder_kernel(
 		bool done = false;
 		auto txn_id = neworder_query[warpID].txn_id;
 		auto w_id = neworder_query[warpID].no_w_id - 1;
-		for (int i = laneID; i < neworder_query[warpID].no_ol_cnt; ++i) {
+		for (int i = laneID; i < neworder_query[warpID].no_ol_cnt; i += 32) {
+			done = false;
 			auto s_w_id = neworder_query[warpID].no_s_w_id[i] - 1;
 			auto s_i_id = neworder_query[warpID].no_i_id[i] - 1;
 			auto idx = s_w_id * MAX_ITEMS + s_i_id;
@@ -1342,13 +1343,10 @@ __global__ void exec_ycsb_kernel(
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
 	auto laneID = threadIdx.x & 31;
 	auto warpID = thID >> 5;
-	// [修改] 只需要判断 thID 是否在 batch_size 范围内
 	if (warpID < batch_size && laneID == 0) {
 		auto txn_id = ycsb_query[warpID].txn_id;
 
-		// [修改] 单线程串行遍历处理所有请求
 		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
-			// [修改] 使用 thID 索引，不再使用 warpID
 			auto key = ycsb_query[warpID].requests[i].key;
 			auto op = ycsb_query[warpID].requests[i].op;
 
