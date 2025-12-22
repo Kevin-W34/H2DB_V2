@@ -17,8 +17,7 @@ class YCSBCpuWorker : public Worker {
 public:
 	YCSBCpuWorker(uint32_t id, Workload *workload, Database *db, ScrambledZipfianGenerator *zipf_gen)
 		: Worker(id, workload, db),
-		  zipf_gen_(zipf_gen),
-		  unique_keys(GetMemoryResource()) {
+		  zipf_gen_(zipf_gen) {
 	}
 
 	void Init() override {
@@ -41,7 +40,6 @@ protected:
 	YCSBRandom rng_{};
 	YCSB_query query_{};
 	ScrambledZipfianGenerator *zipf_gen_;
-	std::pmr::set<uint64_t> unique_keys;
 
 	void RunBenchmark() override {
 		while (running_.load(std::memory_order_acquire)) {
@@ -69,6 +67,8 @@ protected:
 	}
 
 	void GenerateQuery() {
+		std::pmr::set<uint64_t> unique_keys(GetMemoryResource());
+
 		auto start = std::chrono::high_resolution_clock::now();
 		std::memset(&query_, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
@@ -135,11 +135,9 @@ class YCSBGpuWorker : public Worker {
 public:
 	YCSBGpuWorker(uint32_t id, Workload *wl, Database *db, ScrambledZipfianGenerator *zipf_gen)
 		: Worker(id, wl, db),
-		  queries_(GetMemoryResource()),
 		  zipf_gen_(zipf_gen),
-		  unique_keys(GetMemoryResource()) {
+		  queries_(GetMemoryResource()) {
 		batch_size_ = wl->GetConfig().batch_size;
-		queries_.reserve(batch_size_);
 	}
 
 	void Init() override {
@@ -170,7 +168,6 @@ protected:
 	YCSBRandom rng_; // 假设的随机数类
 	std::pmr::vector<YCSB_query> queries_;
 	ScrambledZipfianGenerator *zipf_gen_;
-	std::pmr::set<uint64_t> unique_keys;
 
 	uint32_t batch_size_{0};
 	uint32_t commit_cnt_{0};
@@ -185,6 +182,7 @@ protected:
 		while (running_.load(std::memory_order_acquire)) {
 			// 1. 事务开始前重置内存池
 			ResetMemoryPool();
+			queries_.reserve(batch_size_);
 			auto start = std::chrono::high_resolution_clock::now();
 			for (auto i = 0; i < batch_size_; ++i) {
 				GenerateQuery();
@@ -209,6 +207,7 @@ protected:
 	}
 
 	void GenerateQuery() {
+		std::pmr::set<uint64_t> unique_keys(GetMemoryResource());
 		YCSB_query query = {};
 		std::memset(&query, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
