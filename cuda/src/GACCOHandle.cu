@@ -1340,16 +1340,17 @@ __global__ void exec_ycsb_kernel(
 	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
 	// [修改] 直接计算全局线程 ID，每个线程处理一个事务
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-
+	auto laneID = threadIdx.x & 31;
+	auto warpID = thID >> 5;
 	// [修改] 只需要判断 thID 是否在 batch_size 范围内
-	if (thID < batch_size) {
-		auto txn_id = ycsb_query[thID].txn_id;
+	if (warpID < batch_size && laneID == 0) {
+		auto txn_id = ycsb_query[warpID].txn_id;
 
 		// [修改] 单线程串行遍历处理所有请求
 		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 			// [修改] 使用 thID 索引，不再使用 warpID
-			auto key = ycsb_query[thID].requests[i].key;
-			auto op = ycsb_query[thID].requests[i].op;
+			auto key = ycsb_query[warpID].requests[i].key;
+			auto op = ycsb_query[warpID].requests[i].op;
 
 			bool done = false;
 			// 自旋等待锁
