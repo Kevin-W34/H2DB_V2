@@ -7,7 +7,7 @@
 #include "ycsb_config.h"
 
 struct alignas(16) YCSB_Table {
-	uint64_t Y_KEY; // 主键 (通常是 uint64_t)
+	uint32_t Y_KEY; // 主键 (通常是 uint64_t)
 
 	// 10 个字符型字段，每个大小为 YCSB_FIELD_SIZE (100 bytes)
 	char Y_FIELD0[YCSB_FIELD_SIZE];
@@ -27,7 +27,7 @@ struct alignas(16) YCSB_Table {
 // ==========================================
 
 // 生成 Key 的辅助函数
-inline uint64_t MakeYCSBKey(uint64_t key) {
+inline uint32_t MakeYCSBKey(uint32_t key) {
 	return key;
 }
 

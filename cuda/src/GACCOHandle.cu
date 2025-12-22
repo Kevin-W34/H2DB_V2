@@ -22,19 +22,10 @@ GACCOHandle::GACCOHandle(const WorkloadConfig &config)
 	  tbl_order_size_(config.scale_factor * DIST_PER_WH * CUST_PER_DIST),
 	  tbl_orderline_size_(config.scale_factor * DIST_PER_WH * OL_PER_DIST),
 	  tbl_stock_size_(config.scale_factor * MAX_ITEMS),
-	  tbl_item_size_(MAX_ITEMS) {
-	CUDA_CHECK(cudaMalloc(&neworder_query_d_, neworder_size_ * sizeof(TPCC_Neworder_query)));
-	CUDA_CHECK(cudaMalloc(&payment_query_d_, payment_size_ * sizeof(TPCC_Payment_query)));
-	CUDA_CHECK(cudaMalloc(&neworder_results_d_, neworder_size_ * sizeof(GACCO_neworder_result)));
-	CUDA_CHECK(cudaMalloc(&payment_results_d_, payment_size_ * sizeof(GACCO_payment_result)));
-
+	  tbl_item_size_(MAX_ITEMS),
+	  tbl_ycsb_size_(config.scale_factor * YCSB_SF_UNIT_SIZE) {
 	CUDA_CHECK(cudaStreamCreate(&copy_stream_));
 	CUDA_CHECK(cudaStreamCreate(&exec_stream_));
-
-	CUDA_CHECK(cudaStreamCreate(&warehouse_stream_));
-	CUDA_CHECK(cudaStreamCreate(&district_stream_));
-	CUDA_CHECK(cudaStreamCreate(&customer_stream_));
-	CUDA_CHECK(cudaStreamCreate(&stock_stream_));
 
 	CUDA_CHECK(cudaMallocHost(&txn_aux_h_,sizeof(GACCO_Txn_Aux)));
 	txn_aux_h_->commit_cnt = 0;
@@ -47,136 +38,174 @@ GACCOHandle::GACCOHandle(const WorkloadConfig &config)
 	CUDA_CHECK(cudaMemcpy(txn_aux_d_,txn_aux_h_,
 		sizeof(GACCO_Txn_Aux),cudaMemcpyHostToDevice));
 
-	CUDA_CHECK(cudaMallocHost(&tbl_warehouse_access_table_h_, sizeof(GACCO_Access_Table)));
-	tbl_warehouse_access_table_h_->num_accesses = 0;
-	CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_h_->object_ids, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_h_->txn_ids, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_h_->object_ids_out, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_h_->txn_ids_out, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_d_, sizeof(GACCO_Access_Table)));
-	CUDA_CHECK(cudaMemcpy(tbl_warehouse_access_table_d_,tbl_warehouse_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
-	CUDA_CHECK(cudaMallocHost(&tbl_district_access_table_h_, sizeof(GACCO_Access_Table)));
-	tbl_district_access_table_h_->num_accesses = 0;
-	CUDA_CHECK(cudaMalloc(&tbl_district_access_table_h_->object_ids, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_district_access_table_h_->txn_ids, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_district_access_table_h_->object_ids_out, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_district_access_table_h_->txn_ids_out, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_district_access_table_d_, sizeof(GACCO_Access_Table)));
-	CUDA_CHECK(cudaMemcpy(tbl_district_access_table_d_,tbl_district_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
-	CUDA_CHECK(cudaMallocHost(&tbl_customer_access_table_h_, sizeof(GACCO_Access_Table)));
-	tbl_customer_access_table_h_->num_accesses = 0;
-	CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_h_->object_ids, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_h_->txn_ids, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_h_->object_ids_out, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_h_->txn_ids_out, batch_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_d_, sizeof(GACCO_Access_Table)));
-	CUDA_CHECK(cudaMemcpy(tbl_customer_access_table_d_,tbl_customer_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
-	CUDA_CHECK(cudaMallocHost(&tbl_stock_access_table_h_, sizeof(GACCO_Access_Table)));
-	tbl_stock_access_table_h_->num_accesses = 0;
-	CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_h_->object_ids, MAX_OL_CNT*neworder_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_h_->txn_ids, MAX_OL_CNT*neworder_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_h_->object_ids_out, MAX_OL_CNT*neworder_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_h_->txn_ids_out, MAX_OL_CNT*neworder_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_d_, sizeof(GACCO_Access_Table)));
-	CUDA_CHECK(cudaMemcpy(tbl_stock_access_table_d_,tbl_stock_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
+	if (config_.benchmark == TPCC) {
+		CUDA_CHECK(cudaMalloc(&neworder_query_d_, neworder_size_ * sizeof(TPCC_Neworder_query)));
+		CUDA_CHECK(cudaMalloc(&payment_query_d_, payment_size_ * sizeof(TPCC_Payment_query)));
+		CUDA_CHECK(cudaMalloc(&neworder_results_d_, neworder_size_ * sizeof(GACCO_neworder_result)));
+		CUDA_CHECK(cudaMalloc(&payment_results_d_, payment_size_ * sizeof(GACCO_payment_result)));
 
-	CUDA_CHECK(cudaMallocHost(&tbl_warehouse_auxiliary_table_h_,sizeof(GACCO_Auxiliary_Table)));
-	CUDA_CHECK(cudaMalloc(&tbl_warehouse_auxiliary_table_h_->hist,tbl_warehouse_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_warehouse_auxiliary_table_h_->offset,tbl_warehouse_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_warehouse_auxiliary_table_h_->lock,tbl_warehouse_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_warehouse_auxiliary_table_d_,sizeof(GACCO_Auxiliary_Table)));
-	CUDA_CHECK(cudaMemcpy(tbl_warehouse_auxiliary_table_d_,tbl_warehouse_auxiliary_table_h_,
-		sizeof(GACCO_Auxiliary_Table),cudaMemcpyHostToDevice));
-	CUDA_CHECK(cudaMallocHost(&tbl_district_auxiliary_table_h_,sizeof(GACCO_Auxiliary_Table)));
-	CUDA_CHECK(cudaMalloc(&tbl_district_auxiliary_table_h_->hist,tbl_district_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_district_auxiliary_table_h_->offset,tbl_district_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_district_auxiliary_table_h_->lock,tbl_district_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_district_auxiliary_table_d_,sizeof(GACCO_Auxiliary_Table)));
-	CUDA_CHECK(cudaMemcpy(tbl_district_auxiliary_table_d_,tbl_district_auxiliary_table_h_,
-		sizeof(GACCO_Auxiliary_Table),cudaMemcpyHostToDevice));
-	CUDA_CHECK(cudaMallocHost(&tbl_customer_auxiliary_table_h_,sizeof(GACCO_Auxiliary_Table)));
-	CUDA_CHECK(cudaMalloc(&tbl_customer_auxiliary_table_h_->hist,tbl_customer_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_customer_auxiliary_table_h_->offset,tbl_customer_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_customer_auxiliary_table_h_->lock,tbl_customer_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_customer_auxiliary_table_d_,sizeof(GACCO_Auxiliary_Table)));
-	CUDA_CHECK(cudaMemcpy(tbl_customer_auxiliary_table_d_,tbl_customer_auxiliary_table_h_,
-		sizeof(GACCO_Auxiliary_Table),cudaMemcpyHostToDevice));
-	CUDA_CHECK(cudaMallocHost(&tbl_stock_auxiliary_table_h_,sizeof(GACCO_Auxiliary_Table)));
-	CUDA_CHECK(cudaMalloc(&tbl_stock_auxiliary_table_h_->hist,tbl_stock_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_stock_auxiliary_table_h_->offset,tbl_stock_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_stock_auxiliary_table_h_->lock,tbl_stock_size_*sizeof(uint32_t)));
-	CUDA_CHECK(cudaMalloc(&tbl_stock_auxiliary_table_d_,sizeof(GACCO_Auxiliary_Table)));
-	CUDA_CHECK(cudaMemcpy(tbl_stock_auxiliary_table_d_,tbl_stock_auxiliary_table_h_,
-		sizeof(GACCO_Auxiliary_Table),cudaMemcpyHostToDevice));
+		CUDA_CHECK(cudaStreamCreate(&warehouse_stream_));
+		CUDA_CHECK(cudaStreamCreate(&district_stream_));
+		CUDA_CHECK(cudaStreamCreate(&customer_stream_));
+		CUDA_CHECK(cudaStreamCreate(&stock_stream_));
 
-	cub::DeviceRadixSort::SortPairs(
-		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
-		tbl_warehouse_access_table_h_->txn_ids, tbl_warehouse_access_table_h_->txn_ids_out,
-		tbl_warehouse_access_table_h_->object_ids, tbl_warehouse_access_table_h_->object_ids_out,
-		batch_size_);
-	CUDA_CHECK(cudaMalloc(&warehouse_sort_temp_storage_,warehouse_sort_temp_storage_bytes_));
-	cub::DeviceRadixSort::SortPairs(
-		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
-		tbl_district_access_table_h_->txn_ids, tbl_district_access_table_h_->txn_ids_out,
-		tbl_district_access_table_h_->object_ids, tbl_district_access_table_h_->object_ids_out,
-		batch_size_);
-	CUDA_CHECK(cudaMalloc(&district_sort_temp_storage_,district_sort_temp_storage_bytes_));
-	cub::DeviceRadixSort::SortPairs(
-		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
-		tbl_customer_access_table_h_->txn_ids, tbl_customer_access_table_h_->txn_ids_out,
-		tbl_customer_access_table_h_->object_ids, tbl_customer_access_table_h_->object_ids_out,
-		batch_size_);
-	CUDA_CHECK(cudaMalloc(&customer_sort_temp_storage_,customer_sort_temp_storage_bytes_));
-	cub::DeviceRadixSort::SortPairs(
-		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
-		tbl_stock_access_table_h_->txn_ids, tbl_stock_access_table_h_->txn_ids_out,
-		tbl_stock_access_table_h_->object_ids, tbl_stock_access_table_h_->object_ids_out,
-		MAX_OL_CNT * neworder_size_);
-	CUDA_CHECK(cudaMalloc(&stock_sort_temp_storage_,stock_sort_temp_storage_bytes_));
 
-	cub::DeviceScan::ExclusiveScan(
-		warehouse_scan_temp_storage_, warehouse_scan_temp_storage_bytes_,
-		tbl_warehouse_auxiliary_table_h_->hist, tbl_warehouse_auxiliary_table_h_->offset,
-		cub::Sum(), 0, tbl_warehouse_size_);
-	CUDA_CHECK(cudaMalloc(&warehouse_scan_temp_storage_,warehouse_scan_temp_storage_bytes_));
-	cub::DeviceScan::ExclusiveScan(
-		district_scan_temp_storage_, district_scan_temp_storage_bytes_,
-		tbl_district_auxiliary_table_h_->hist, tbl_district_auxiliary_table_h_->offset,
-		cub::Sum(), 0, tbl_district_size_);
-	CUDA_CHECK(cudaMalloc(&district_scan_temp_storage_,district_scan_temp_storage_bytes_));
-	cub::DeviceScan::ExclusiveScan(
-		customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
-		tbl_customer_auxiliary_table_h_->hist, tbl_customer_auxiliary_table_h_->offset,
-		cub::Sum(), 0, tbl_customer_size_);
-	CUDA_CHECK(cudaMalloc(&customer_scan_temp_storage_,customer_scan_temp_storage_bytes_));
-	cub::DeviceScan::ExclusiveScan(
-		stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
-		tbl_stock_auxiliary_table_h_->hist, tbl_stock_auxiliary_table_h_->offset,
-		cub::Sum(), 0, tbl_stock_size_);
-	CUDA_CHECK(cudaMalloc(&stock_scan_temp_storage_,stock_scan_temp_storage_bytes_));
+		CUDA_CHECK(cudaMallocHost(&tbl_warehouse_access_table_h_, sizeof(GACCO_Access_Table)));
+		tbl_warehouse_access_table_h_->num_accesses = 0;
+		CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_h_->object_ids, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_h_->txn_ids, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_h_->object_ids_out, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_h_->txn_ids_out, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_warehouse_access_table_d_, sizeof(GACCO_Access_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_warehouse_access_table_d_,tbl_warehouse_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
+		CUDA_CHECK(cudaMallocHost(&tbl_district_access_table_h_, sizeof(GACCO_Access_Table)));
+		tbl_district_access_table_h_->num_accesses = 0;
+		CUDA_CHECK(cudaMalloc(&tbl_district_access_table_h_->object_ids, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_district_access_table_h_->txn_ids, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_district_access_table_h_->object_ids_out, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_district_access_table_h_->txn_ids_out, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_district_access_table_d_, sizeof(GACCO_Access_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_district_access_table_d_,tbl_district_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
+		CUDA_CHECK(cudaMallocHost(&tbl_customer_access_table_h_, sizeof(GACCO_Access_Table)));
+		tbl_customer_access_table_h_->num_accesses = 0;
+		CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_h_->object_ids, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_h_->txn_ids, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_h_->object_ids_out, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_h_->txn_ids_out, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_customer_access_table_d_, sizeof(GACCO_Access_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_customer_access_table_d_,tbl_customer_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
+		CUDA_CHECK(cudaMallocHost(&tbl_stock_access_table_h_, sizeof(GACCO_Access_Table)));
+		tbl_stock_access_table_h_->num_accesses = 0;
+		CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_h_->object_ids, MAX_OL_CNT*neworder_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_h_->txn_ids, MAX_OL_CNT*neworder_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_h_->object_ids_out, MAX_OL_CNT*neworder_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_h_->txn_ids_out, MAX_OL_CNT*neworder_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_stock_access_table_d_, sizeof(GACCO_Access_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_stock_access_table_d_,tbl_stock_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
+
+		CUDA_CHECK(cudaMallocHost(&tbl_warehouse_auxiliary_table_h_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMalloc(&tbl_warehouse_auxiliary_table_h_->hist,tbl_warehouse_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_warehouse_auxiliary_table_h_->offset,tbl_warehouse_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_warehouse_auxiliary_table_h_->lock,tbl_warehouse_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_warehouse_auxiliary_table_d_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_warehouse_auxiliary_table_d_,tbl_warehouse_auxiliary_table_h_,
+			sizeof(GACCO_Auxiliary_Table),cudaMemcpyHostToDevice));
+		CUDA_CHECK(cudaMallocHost(&tbl_district_auxiliary_table_h_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMalloc(&tbl_district_auxiliary_table_h_->hist,tbl_district_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_district_auxiliary_table_h_->offset,tbl_district_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_district_auxiliary_table_h_->lock,tbl_district_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_district_auxiliary_table_d_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_district_auxiliary_table_d_,tbl_district_auxiliary_table_h_,
+			sizeof(GACCO_Auxiliary_Table),cudaMemcpyHostToDevice));
+		CUDA_CHECK(cudaMallocHost(&tbl_customer_auxiliary_table_h_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMalloc(&tbl_customer_auxiliary_table_h_->hist,tbl_customer_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_customer_auxiliary_table_h_->offset,tbl_customer_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_customer_auxiliary_table_h_->lock,tbl_customer_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_customer_auxiliary_table_d_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_customer_auxiliary_table_d_,tbl_customer_auxiliary_table_h_,
+			sizeof(GACCO_Auxiliary_Table),cudaMemcpyHostToDevice));
+		CUDA_CHECK(cudaMallocHost(&tbl_stock_auxiliary_table_h_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMalloc(&tbl_stock_auxiliary_table_h_->hist,tbl_stock_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_stock_auxiliary_table_h_->offset,tbl_stock_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_stock_auxiliary_table_h_->lock,tbl_stock_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_stock_auxiliary_table_d_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_stock_auxiliary_table_d_,tbl_stock_auxiliary_table_h_,
+			sizeof(GACCO_Auxiliary_Table),cudaMemcpyHostToDevice));
+
+		cub::DeviceRadixSort::SortPairs(
+			warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
+			tbl_warehouse_access_table_h_->txn_ids, tbl_warehouse_access_table_h_->txn_ids_out,
+			tbl_warehouse_access_table_h_->object_ids, tbl_warehouse_access_table_h_->object_ids_out,
+			batch_size_);
+		CUDA_CHECK(cudaMalloc(&warehouse_sort_temp_storage_,warehouse_sort_temp_storage_bytes_));
+		cub::DeviceRadixSort::SortPairs(
+			district_sort_temp_storage_, district_sort_temp_storage_bytes_,
+			tbl_district_access_table_h_->txn_ids, tbl_district_access_table_h_->txn_ids_out,
+			tbl_district_access_table_h_->object_ids, tbl_district_access_table_h_->object_ids_out,
+			batch_size_);
+		CUDA_CHECK(cudaMalloc(&district_sort_temp_storage_,district_sort_temp_storage_bytes_));
+		cub::DeviceRadixSort::SortPairs(
+			customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
+			tbl_customer_access_table_h_->txn_ids, tbl_customer_access_table_h_->txn_ids_out,
+			tbl_customer_access_table_h_->object_ids, tbl_customer_access_table_h_->object_ids_out,
+			batch_size_);
+		CUDA_CHECK(cudaMalloc(&customer_sort_temp_storage_,customer_sort_temp_storage_bytes_));
+		cub::DeviceRadixSort::SortPairs(
+			stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
+			tbl_stock_access_table_h_->txn_ids, tbl_stock_access_table_h_->txn_ids_out,
+			tbl_stock_access_table_h_->object_ids, tbl_stock_access_table_h_->object_ids_out,
+			MAX_OL_CNT * neworder_size_);
+		CUDA_CHECK(cudaMalloc(&stock_sort_temp_storage_,stock_sort_temp_storage_bytes_));
+
+		cub::DeviceScan::ExclusiveScan(
+			warehouse_scan_temp_storage_, warehouse_scan_temp_storage_bytes_,
+			tbl_warehouse_auxiliary_table_h_->hist, tbl_warehouse_auxiliary_table_h_->offset,
+			cub::Sum(), 0, tbl_warehouse_size_);
+		CUDA_CHECK(cudaMalloc(&warehouse_scan_temp_storage_,warehouse_scan_temp_storage_bytes_));
+		cub::DeviceScan::ExclusiveScan(
+			district_scan_temp_storage_, district_scan_temp_storage_bytes_,
+			tbl_district_auxiliary_table_h_->hist, tbl_district_auxiliary_table_h_->offset,
+			cub::Sum(), 0, tbl_district_size_);
+		CUDA_CHECK(cudaMalloc(&district_scan_temp_storage_,district_scan_temp_storage_bytes_));
+		cub::DeviceScan::ExclusiveScan(
+			customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
+			tbl_customer_auxiliary_table_h_->hist, tbl_customer_auxiliary_table_h_->offset,
+			cub::Sum(), 0, tbl_customer_size_);
+		CUDA_CHECK(cudaMalloc(&customer_scan_temp_storage_,customer_scan_temp_storage_bytes_));
+		cub::DeviceScan::ExclusiveScan(
+			stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
+			tbl_stock_auxiliary_table_h_->hist, tbl_stock_auxiliary_table_h_->offset,
+			cub::Sum(), 0, tbl_stock_size_);
+		CUDA_CHECK(cudaMalloc(&stock_scan_temp_storage_,stock_scan_temp_storage_bytes_));
+	} else if (config_.benchmark == YCSB) {
+		CUDA_CHECK(cudaMalloc(&ycsb_query_d_,batch_size_*sizeof(YCSB_query)));
+		CUDA_CHECK(cudaMalloc(&ycsb_results_d_,batch_size_*sizeof(GACCO_ycsb_result)));
+
+		CUDA_CHECK(cudaStreamCreate(&ycsb_stream_));
+
+		CUDA_CHECK(cudaMallocHost(&tbl_ycsb_access_table_h_, sizeof(GACCO_Access_Table)));
+		tbl_ycsb_access_table_h_->num_accesses = 0;
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->object_ids, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->txn_ids, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->object_ids_out, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->txn_ids_out, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_d_, sizeof(GACCO_Access_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_ycsb_access_table_d_,tbl_ycsb_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
+
+		CUDA_CHECK(cudaMallocHost(&tbl_ycsb_auxiliary_table_h_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_auxiliary_table_h_->hist,tbl_ycsb_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_auxiliary_table_h_->offset,tbl_ycsb_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_auxiliary_table_h_->lock,tbl_ycsb_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_auxiliary_table_d_,sizeof(GACCO_Auxiliary_Table)));
+		CUDA_CHECK(cudaMemcpy(tbl_ycsb_auxiliary_table_d_,tbl_ycsb_auxiliary_table_h_,
+			sizeof(GACCO_Auxiliary_Table),cudaMemcpyHostToDevice));
+
+		cub::DeviceRadixSort::SortPairs(
+			ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
+			tbl_ycsb_access_table_h_->txn_ids, tbl_ycsb_access_table_h_->txn_ids_out,
+			tbl_ycsb_access_table_h_->object_ids, tbl_ycsb_access_table_h_->object_ids_out,
+			batch_size_);
+		CUDA_CHECK(cudaMalloc(&ycsb_sort_temp_storage_,ycsb_sort_temp_storage_bytes_));
+		cub::DeviceScan::ExclusiveScan(
+			ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
+			tbl_ycsb_auxiliary_table_h_->hist, tbl_ycsb_auxiliary_table_h_->offset,
+			cub::Sum(), 0, tbl_warehouse_size_);
+		CUDA_CHECK(cudaMalloc(&ycsb_scan_temp_storage_,ycsb_scan_temp_storage_bytes_));
+	} else {
+	}
 
 	clear_auxiliary_struct();
 	PrintGpuMemoryUsage();
 }
 
 GACCOHandle::~GACCOHandle() {
-	CUDA_CHECK(cudaFree(neworder_query_d_));
-	CUDA_CHECK(cudaFree(payment_query_d_));
-	CUDA_CHECK(cudaFree(neworder_results_d_));
-	CUDA_CHECK(cudaFree(payment_results_d_));
-
 	CUDA_CHECK(cudaStreamDestroy(copy_stream_));
 	CUDA_CHECK(cudaStreamDestroy(exec_stream_));
-
-	CUDA_CHECK(cudaStreamDestroy(warehouse_stream_));
-	CUDA_CHECK(cudaStreamDestroy(district_stream_));
-	CUDA_CHECK(cudaStreamDestroy(customer_stream_));
-	CUDA_CHECK(cudaStreamDestroy(stock_stream_));
-
 
 	CUDA_CHECK(cudaFree(txn_aux_h_->order_id));
 	CUDA_CHECK(cudaFree(txn_aux_h_->neworder_id));
@@ -185,61 +214,97 @@ GACCOHandle::~GACCOHandle() {
 	CUDA_CHECK(cudaFreeHost(txn_aux_h_));
 	CUDA_CHECK(cudaFree(txn_aux_d_));
 
-	CUDA_CHECK(cudaFree(tbl_warehouse_access_table_h_->object_ids));
-	CUDA_CHECK(cudaFree(tbl_warehouse_access_table_h_->txn_ids));
-	CUDA_CHECK(cudaFree(tbl_warehouse_access_table_h_->object_ids_out));
-	CUDA_CHECK(cudaFree(tbl_warehouse_access_table_h_->txn_ids_out));
-	CUDA_CHECK(cudaFreeHost(tbl_warehouse_access_table_h_));
-	CUDA_CHECK(cudaFree(tbl_warehouse_access_table_d_));
-	CUDA_CHECK(cudaFree(tbl_district_access_table_h_->object_ids));
-	CUDA_CHECK(cudaFree(tbl_district_access_table_h_->txn_ids));
-	CUDA_CHECK(cudaFree(tbl_district_access_table_h_->object_ids_out));
-	CUDA_CHECK(cudaFree(tbl_district_access_table_h_->txn_ids_out));
-	CUDA_CHECK(cudaFreeHost(tbl_district_access_table_h_));
-	CUDA_CHECK(cudaFree(tbl_district_access_table_d_));
-	CUDA_CHECK(cudaFree(tbl_customer_access_table_h_->object_ids));
-	CUDA_CHECK(cudaFree(tbl_customer_access_table_h_->txn_ids));
-	CUDA_CHECK(cudaFree(tbl_customer_access_table_h_->object_ids_out));
-	CUDA_CHECK(cudaFree(tbl_customer_access_table_h_->txn_ids_out));
-	CUDA_CHECK(cudaFreeHost(tbl_customer_access_table_h_));
-	CUDA_CHECK(cudaFree(tbl_customer_access_table_d_));
-	CUDA_CHECK(cudaFree(tbl_stock_access_table_h_->object_ids));
-	CUDA_CHECK(cudaFree(tbl_stock_access_table_h_->txn_ids));
-	CUDA_CHECK(cudaFree(tbl_stock_access_table_h_->object_ids_out));
-	CUDA_CHECK(cudaFree(tbl_stock_access_table_h_->txn_ids_out));
-	CUDA_CHECK(cudaFreeHost(tbl_stock_access_table_h_));
-	CUDA_CHECK(cudaFree(tbl_stock_access_table_d_));
+	if (config_.benchmark == TPCC) {
+		CUDA_CHECK(cudaFree(neworder_query_d_));
+		CUDA_CHECK(cudaFree(payment_query_d_));
+		CUDA_CHECK(cudaFree(neworder_results_d_));
+		CUDA_CHECK(cudaFree(payment_results_d_));
 
-	CUDA_CHECK(cudaFree(tbl_warehouse_auxiliary_table_h_->hist));
-	CUDA_CHECK(cudaFree(tbl_warehouse_auxiliary_table_h_->offset));
-	CUDA_CHECK(cudaFree(tbl_warehouse_auxiliary_table_h_->lock));
-	CUDA_CHECK(cudaFreeHost(tbl_warehouse_auxiliary_table_h_));
-	CUDA_CHECK(cudaFree(tbl_warehouse_auxiliary_table_d_));
-	CUDA_CHECK(cudaFree(tbl_district_auxiliary_table_h_->hist));
-	CUDA_CHECK(cudaFree(tbl_district_auxiliary_table_h_->offset));
-	CUDA_CHECK(cudaFree(tbl_district_auxiliary_table_h_->lock));
-	CUDA_CHECK(cudaFreeHost(tbl_district_auxiliary_table_h_));
-	CUDA_CHECK(cudaFree(tbl_district_auxiliary_table_d_));
-	CUDA_CHECK(cudaFree(tbl_customer_auxiliary_table_h_->hist));
-	CUDA_CHECK(cudaFree(tbl_customer_auxiliary_table_h_->offset));
-	CUDA_CHECK(cudaFree(tbl_customer_auxiliary_table_h_->lock));
-	CUDA_CHECK(cudaFreeHost(tbl_customer_auxiliary_table_h_));
-	CUDA_CHECK(cudaFree(tbl_customer_auxiliary_table_d_));
-	CUDA_CHECK(cudaFree(tbl_stock_auxiliary_table_h_->hist));
-	CUDA_CHECK(cudaFree(tbl_stock_auxiliary_table_h_->offset));
-	CUDA_CHECK(cudaFree(tbl_stock_auxiliary_table_h_->lock));
-	CUDA_CHECK(cudaFreeHost(tbl_stock_auxiliary_table_h_));
-	CUDA_CHECK(cudaFree(tbl_stock_auxiliary_table_d_));
+		CUDA_CHECK(cudaStreamDestroy(warehouse_stream_));
+		CUDA_CHECK(cudaStreamDestroy(district_stream_));
+		CUDA_CHECK(cudaStreamDestroy(customer_stream_));
+		CUDA_CHECK(cudaStreamDestroy(stock_stream_));
 
-	CUDA_CHECK(cudaFree(warehouse_sort_temp_storage_));
-	CUDA_CHECK(cudaFree(district_sort_temp_storage_));
-	CUDA_CHECK(cudaFree(customer_sort_temp_storage_));
-	CUDA_CHECK(cudaFree(stock_sort_temp_storage_));
 
-	CUDA_CHECK(cudaFree(warehouse_scan_temp_storage_));
-	CUDA_CHECK(cudaFree(district_scan_temp_storage_));
-	CUDA_CHECK(cudaFree(customer_scan_temp_storage_));
-	CUDA_CHECK(cudaFree(stock_scan_temp_storage_));
+		CUDA_CHECK(cudaFree(tbl_warehouse_access_table_h_->object_ids));
+		CUDA_CHECK(cudaFree(tbl_warehouse_access_table_h_->txn_ids));
+		CUDA_CHECK(cudaFree(tbl_warehouse_access_table_h_->object_ids_out));
+		CUDA_CHECK(cudaFree(tbl_warehouse_access_table_h_->txn_ids_out));
+		CUDA_CHECK(cudaFreeHost(tbl_warehouse_access_table_h_));
+		CUDA_CHECK(cudaFree(tbl_warehouse_access_table_d_));
+		CUDA_CHECK(cudaFree(tbl_district_access_table_h_->object_ids));
+		CUDA_CHECK(cudaFree(tbl_district_access_table_h_->txn_ids));
+		CUDA_CHECK(cudaFree(tbl_district_access_table_h_->object_ids_out));
+		CUDA_CHECK(cudaFree(tbl_district_access_table_h_->txn_ids_out));
+		CUDA_CHECK(cudaFreeHost(tbl_district_access_table_h_));
+		CUDA_CHECK(cudaFree(tbl_district_access_table_d_));
+		CUDA_CHECK(cudaFree(tbl_customer_access_table_h_->object_ids));
+		CUDA_CHECK(cudaFree(tbl_customer_access_table_h_->txn_ids));
+		CUDA_CHECK(cudaFree(tbl_customer_access_table_h_->object_ids_out));
+		CUDA_CHECK(cudaFree(tbl_customer_access_table_h_->txn_ids_out));
+		CUDA_CHECK(cudaFreeHost(tbl_customer_access_table_h_));
+		CUDA_CHECK(cudaFree(tbl_customer_access_table_d_));
+		CUDA_CHECK(cudaFree(tbl_stock_access_table_h_->object_ids));
+		CUDA_CHECK(cudaFree(tbl_stock_access_table_h_->txn_ids));
+		CUDA_CHECK(cudaFree(tbl_stock_access_table_h_->object_ids_out));
+		CUDA_CHECK(cudaFree(tbl_stock_access_table_h_->txn_ids_out));
+		CUDA_CHECK(cudaFreeHost(tbl_stock_access_table_h_));
+		CUDA_CHECK(cudaFree(tbl_stock_access_table_d_));
+
+		CUDA_CHECK(cudaFree(tbl_warehouse_auxiliary_table_h_->hist));
+		CUDA_CHECK(cudaFree(tbl_warehouse_auxiliary_table_h_->offset));
+		CUDA_CHECK(cudaFree(tbl_warehouse_auxiliary_table_h_->lock));
+		CUDA_CHECK(cudaFreeHost(tbl_warehouse_auxiliary_table_h_));
+		CUDA_CHECK(cudaFree(tbl_warehouse_auxiliary_table_d_));
+		CUDA_CHECK(cudaFree(tbl_district_auxiliary_table_h_->hist));
+		CUDA_CHECK(cudaFree(tbl_district_auxiliary_table_h_->offset));
+		CUDA_CHECK(cudaFree(tbl_district_auxiliary_table_h_->lock));
+		CUDA_CHECK(cudaFreeHost(tbl_district_auxiliary_table_h_));
+		CUDA_CHECK(cudaFree(tbl_district_auxiliary_table_d_));
+		CUDA_CHECK(cudaFree(tbl_customer_auxiliary_table_h_->hist));
+		CUDA_CHECK(cudaFree(tbl_customer_auxiliary_table_h_->offset));
+		CUDA_CHECK(cudaFree(tbl_customer_auxiliary_table_h_->lock));
+		CUDA_CHECK(cudaFreeHost(tbl_customer_auxiliary_table_h_));
+		CUDA_CHECK(cudaFree(tbl_customer_auxiliary_table_d_));
+		CUDA_CHECK(cudaFree(tbl_stock_auxiliary_table_h_->hist));
+		CUDA_CHECK(cudaFree(tbl_stock_auxiliary_table_h_->offset));
+		CUDA_CHECK(cudaFree(tbl_stock_auxiliary_table_h_->lock));
+		CUDA_CHECK(cudaFreeHost(tbl_stock_auxiliary_table_h_));
+		CUDA_CHECK(cudaFree(tbl_stock_auxiliary_table_d_));
+
+		CUDA_CHECK(cudaFree(warehouse_sort_temp_storage_));
+		CUDA_CHECK(cudaFree(district_sort_temp_storage_));
+		CUDA_CHECK(cudaFree(customer_sort_temp_storage_));
+		CUDA_CHECK(cudaFree(stock_sort_temp_storage_));
+
+		CUDA_CHECK(cudaFree(warehouse_scan_temp_storage_));
+		CUDA_CHECK(cudaFree(district_scan_temp_storage_));
+		CUDA_CHECK(cudaFree(customer_scan_temp_storage_));
+		CUDA_CHECK(cudaFree(stock_scan_temp_storage_));
+	} else if (config_.benchmark == YCSB) {
+		CUDA_CHECK(cudaFree(ycsb_query_d_));
+		CUDA_CHECK(cudaFree(ycsb_results_d_));
+
+		CUDA_CHECK(cudaStreamDestroy(ycsb_stream_));
+
+		CUDA_CHECK(cudaFree(tbl_ycsb_access_table_h_->object_ids));
+		CUDA_CHECK(cudaFree(tbl_ycsb_access_table_h_->txn_ids));
+		CUDA_CHECK(cudaFree(tbl_ycsb_access_table_h_->object_ids_out));
+		CUDA_CHECK(cudaFree(tbl_ycsb_access_table_h_->txn_ids_out));
+		CUDA_CHECK(cudaFreeHost(tbl_ycsb_access_table_h_));
+		CUDA_CHECK(cudaFree(tbl_ycsb_access_table_d_));
+
+		CUDA_CHECK(cudaFree(tbl_ycsb_auxiliary_table_h_->hist));
+		CUDA_CHECK(cudaFree(tbl_ycsb_auxiliary_table_h_->offset));
+		CUDA_CHECK(cudaFree(tbl_ycsb_auxiliary_table_h_->lock));
+		CUDA_CHECK(cudaFreeHost(tbl_ycsb_auxiliary_table_h_));
+		CUDA_CHECK(cudaFree(tbl_ycsb_auxiliary_table_d_));
+
+		CUDA_CHECK(cudaFree(ycsb_sort_temp_storage_));
+
+		CUDA_CHECK(cudaFree(ycsb_scan_temp_storage_));
+	} else {
+	}
 
 	PrintGpuMemoryUsage();
 }
@@ -255,6 +320,16 @@ void GACCOHandle::import_tpcc(void *export_queries, TPCC_OP type) {
 	} else {
 		std::cout << "Unsupported type" << std::endl;
 	}
+	auto stop = std::chrono::high_resolution_clock::now();
+	copy_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
+}
+
+void GACCOHandle::import_ycsb(void *export_queries) {
+	auto start = std::chrono::high_resolution_clock::now();
+
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_query_d_,export_queries,
+		batch_size_*sizeof(YCSB_query),cudaMemcpyHostToDevice,copy_stream_));
+
 	auto stop = std::chrono::high_resolution_clock::now();
 	copy_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
 }
@@ -345,6 +420,18 @@ void GACCOHandle::run(void *gpu_db_handle) {
 			CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 		}
 	} else if (config_.benchmark == YCSB) {
+		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
+		prepare_ycsb_kernel<<<(batch_size_ + 255) / 256, 256, 0, exec_stream_>>>(
+			batch_size_, ycsb_query_d_, ycsb_results_d_,
+			txn_aux_d_, ycsb_db->get_ycsb(),
+			tbl_ycsb_access_table_d_, tbl_ycsb_auxiliary_table_d_);
+		CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+		prepare_ycsb_auxiliary();
+		exec_ycsb_kernel<<<(batch_size_ + 255) / 256, 256, 0, exec_stream_>>>(
+			batch_size_, ycsb_query_d_, ycsb_results_d_,
+			txn_aux_d_, ycsb_db->get_ycsb(),
+			tbl_ycsb_access_table_d_, tbl_ycsb_auxiliary_table_d_);
+		CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 	} else {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
@@ -354,7 +441,6 @@ void GACCOHandle::run(void *gpu_db_handle) {
 }
 
 void GACCOHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
-	// std::cout << "[GACCOHandle] commit cnt:" << commit_cnt_ << ", abort cnt:" << abort_cnt_ << std::endl;
 	commit_cnt = neworder_size_ + payment_size_;
 	abort_cnt = 0;
 	total_commit_cnt_ += commit_cnt;
@@ -373,87 +459,96 @@ void GACCOHandle::reset_auxliary_struct() {
 	CUDA_CHECK(cudaMemcpyAsync(txn_aux_d_,txn_aux_h_,
 		sizeof(GACCO_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
 
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(tbl_warehouse_access_table_d_,tbl_warehouse_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+	if (config_.benchmark == TPCC) {
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_warehouse_access_table_d_,tbl_warehouse_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_district_access_table_d_,tbl_district_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_customer_access_table_d_,tbl_customer_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids,0xff,
+			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids,0xff,
+			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids_out,0xff,
+			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids_out,0xff,
+			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_stock_access_table_d_,tbl_stock_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
 
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(tbl_district_access_table_d_,tbl_district_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->hist,0,
+			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->offset,0,
+			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->lock,0,
+			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->hist,0,
+			tbl_district_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->offset,0,
+			tbl_district_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->lock,0,
+			tbl_district_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->hist,0,
+			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->offset,0,
+			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->lock,0,
+			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->hist,0,
+			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->offset,0,
+			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->lock,0,
+			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
+	} else if (config_.benchmark == YCSB) {
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_ycsb_access_table_d_,tbl_ycsb_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
 
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(tbl_customer_access_table_d_,tbl_customer_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
-
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids,0xff,
-		MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids,0xff,
-		MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids_out,0xff,
-		MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids_out,0xff,
-		MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(tbl_stock_access_table_d_,tbl_stock_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
-
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->hist,0,
-		tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->offset,0,
-		tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->lock,0,
-		tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->hist,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->offset,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->lock,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->hist,0,
-		tbl_customer_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->offset,0,
-		tbl_customer_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->lock,0,
-		tbl_customer_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->hist,0,
-		tbl_stock_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->offset,0,
-		tbl_stock_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->lock,0,
-		tbl_stock_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->hist,0,
+			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->offset,0,
+			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->lock,0,
+			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
+	} else {
+	}
 }
 
 void GACCOHandle::clear_auxiliary_struct() {
-	CUDA_CHECK(cudaMemsetAsync(neworder_query_d_,0,
-		neworder_size_*sizeof(TPCC_Neworder_query),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(payment_query_d_,0,
-		payment_size_*sizeof(TPCC_Payment_query),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(neworder_results_d_,0,
-		neworder_size_*sizeof(GACCO_neworder_result),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(payment_results_d_,0,
-		payment_size_*sizeof(GACCO_payment_result),copy_stream_));
-
 	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
 		tbl_district_size_*sizeof(uint32_t),copy_stream_));
 	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->neworder_id,0,
@@ -465,74 +560,105 @@ void GACCOHandle::clear_auxiliary_struct() {
 	CUDA_CHECK(cudaMemcpyAsync(txn_aux_d_,txn_aux_h_,
 		sizeof(GACCO_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
 
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(tbl_warehouse_access_table_d_,tbl_warehouse_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
 
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(tbl_district_access_table_d_,tbl_district_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+	if (config_.benchmark == TPCC) {
+		CUDA_CHECK(cudaMemsetAsync(neworder_query_d_,0,
+			neworder_size_*sizeof(TPCC_Neworder_query),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(payment_query_d_,0,
+			payment_size_*sizeof(TPCC_Payment_query),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(neworder_results_d_,0,
+			neworder_size_*sizeof(GACCO_neworder_result),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(payment_results_d_,0,
+			payment_size_*sizeof(GACCO_payment_result),copy_stream_));
 
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids_out,0xff,
-		batch_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(tbl_customer_access_table_d_,tbl_customer_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_warehouse_access_table_d_,tbl_warehouse_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
 
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids,0xff,
-		MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids,0xff,
-		MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids_out,0xff,
-		MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids_out,0xff,
-		MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(tbl_stock_access_table_d_,tbl_stock_access_table_h_,
-		sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_district_access_table_d_,tbl_district_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
 
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->hist,0,
-		tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->offset,0,
-		tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->lock,0,
-		tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->hist,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->offset,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->lock,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->hist,0,
-		tbl_customer_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->offset,0,
-		tbl_customer_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->lock,0,
-		tbl_customer_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->hist,0,
-		tbl_stock_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->offset,0,
-		tbl_stock_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->lock,0,
-		tbl_stock_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_customer_access_table_d_,tbl_customer_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids,0xff,
+			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids,0xff,
+			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids_out,0xff,
+			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids_out,0xff,
+			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_stock_access_table_d_,tbl_stock_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->hist,0,
+			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->offset,0,
+			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->lock,0,
+			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->hist,0,
+			tbl_district_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->offset,0,
+			tbl_district_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->lock,0,
+			tbl_district_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->hist,0,
+			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->offset,0,
+			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->lock,0,
+			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->hist,0,
+			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->offset,0,
+			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->lock,0,
+			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
+	} else if (config_.benchmark == YCSB) {
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids_out,0xff,
+			batch_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(tbl_ycsb_access_table_d_,tbl_ycsb_access_table_h_,
+			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->hist,0,
+			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->offset,0,
+			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->lock,0,
+			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
+	} else {
+	}
 }
 
 void GACCOHandle::prepare_neworder_auxiliary() {
@@ -713,6 +839,27 @@ void GACCOHandle::prepare_payment_auxiliary() {
 	CUDA_CHECK(cudaStreamSynchronize(district_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
+}
+
+void GACCOHandle::prepare_ycsb_auxiliary() {
+	cub::DeviceRadixSort::SortPairs(
+		ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
+		tbl_ycsb_access_table_h_->txn_ids, tbl_ycsb_access_table_h_->txn_ids_out,
+		tbl_ycsb_access_table_h_->object_ids, tbl_ycsb_access_table_h_->object_ids_out,
+		batch_size_, 0, sizeof(uint32_t) * 8, ycsb_stream_);
+	cub::DeviceRadixSort::SortPairs(
+		ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
+		tbl_ycsb_access_table_h_->object_ids_out, tbl_ycsb_access_table_h_->object_ids,
+		tbl_ycsb_access_table_h_->txn_ids_out, tbl_ycsb_access_table_h_->txn_ids,
+		batch_size_, 0, sizeof(uint32_t) * 8, ycsb_stream_);
+	cub::DeviceScan::ExclusiveScan(
+		ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
+		tbl_ycsb_auxiliary_table_h_->hist, tbl_ycsb_auxiliary_table_h_->offset,
+		cub::Sum(), 0, tbl_ycsb_size_, ycsb_stream_);
+	init_ycsb_lock<<<(tbl_ycsb_size_ + 255) / 256,256,0,ycsb_stream_>>>(
+		batch_size_, ycsb_query_d_, ycsb_results_d_,
+		txn_aux_d_, tbl_ycsb_access_table_d_,
+		tbl_ycsb_auxiliary_table_d_, tbl_ycsb_size_);
 }
 
 
@@ -1128,4 +1275,34 @@ __global__ void exec_payment_kernel(
 			}
 		}
 	}
+}
+
+__global__ void prepare_ycsb_kernel(
+	uint32_t batch_size,
+	YCSB_query *ycsb_query,
+	GACCO_ycsb_result *ycsb_result,
+	GACCO_Txn_Aux *txn_aux,
+	YCSB_Table *tbl_ycsb,
+	GACCO_Access_Table *tbl_ycsb_record,
+	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
+}
+
+__global__ void init_ycsb_lock(
+	uint32_t batch_size,
+	YCSB_query *ycsb_query,
+	GACCO_ycsb_result *ycsb_result,
+	GACCO_Txn_Aux *txn_aux,
+	GACCO_Access_Table *tbl_ycsb_record,
+	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary,
+	uint32_t tbl_ycsb_size) {
+}
+
+__global__ void exec_ycsb_kernel(
+	uint32_t batch_size,
+	YCSB_query *ycsb_query,
+	GACCO_ycsb_result *ycsb_result,
+	GACCO_Txn_Aux *txn_aux,
+	YCSB_Table *tbl_ycsb,
+	GACCO_Access_Table *tbl_ycsb_record,
+	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
 }

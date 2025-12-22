@@ -45,6 +45,9 @@ struct alignas(16) GACCO_payment_result {
 	uint32_t history_id;
 };
 
+struct alignas(16) GACCO_ycsb_result {
+};
+
 struct alignas(16) GACCO_Result {
 	uint32_t commit_cnt;
 	uint32_t abort_cnt;
@@ -74,6 +77,8 @@ public:
 
 	void import_tpcc(void *export_queries, TPCC_OP type);
 
+	void import_ycsb(void *export_queries);
+
 	void print_stats();
 
 	void run(void *gpu_db_handle);
@@ -89,6 +94,7 @@ private:
 	cudaStream_t district_stream_;
 	cudaStream_t customer_stream_;
 	cudaStream_t stock_stream_;
+	cudaStream_t ycsb_stream_;
 
 	uint32_t batch_size_{0};
 	uint32_t neworder_size_{0};
@@ -119,61 +125,75 @@ private:
 	GACCO_Txn_Aux *txn_aux_h_{nullptr};
 	GACCO_Txn_Aux *txn_aux_d_{nullptr};
 
-	GACCO_Access_Table *tbl_warehouse_access_table_h_;
-	GACCO_Access_Table *tbl_warehouse_access_table_d_;
-	GACCO_Access_Table *tbl_district_access_table_h_;
-	GACCO_Access_Table *tbl_district_access_table_d_;
-	GACCO_Access_Table *tbl_customer_access_table_h_;
-	GACCO_Access_Table *tbl_customer_access_table_d_;
-	GACCO_Access_Table *tbl_history_access_table_h_;
-	GACCO_Access_Table *tbl_history_access_table_d_;
-	GACCO_Access_Table *tbl_neworder_access_table_h_;
-	GACCO_Access_Table *tbl_neworder_access_table_d_;
-	GACCO_Access_Table *tbl_order_access_table_h_;
-	GACCO_Access_Table *tbl_order_access_table_d_;
-	GACCO_Access_Table *tbl_orderline_access_table_h_;
-	GACCO_Access_Table *tbl_orderline_access_table_d_;
-	GACCO_Access_Table *tbl_stock_access_table_h_;
-	GACCO_Access_Table *tbl_stock_access_table_d_;
-	GACCO_Access_Table *tbl_item_access_table_h_;
-	GACCO_Access_Table *tbl_item_access_table_d_;
+	GACCO_Access_Table *tbl_warehouse_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_warehouse_access_table_d_{nullptr};
+	GACCO_Access_Table *tbl_district_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_district_access_table_d_{nullptr};
+	GACCO_Access_Table *tbl_customer_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_customer_access_table_d_{nullptr};
+	GACCO_Access_Table *tbl_history_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_history_access_table_d_{nullptr};
+	GACCO_Access_Table *tbl_neworder_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_neworder_access_table_d_{nullptr};
+	GACCO_Access_Table *tbl_order_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_order_access_table_d_{nullptr};
+	GACCO_Access_Table *tbl_orderline_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_orderline_access_table_d_{nullptr};
+	GACCO_Access_Table *tbl_stock_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_stock_access_table_d_{nullptr};
+	GACCO_Access_Table *tbl_item_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_item_access_table_d_{nullptr};
 
-	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary_table_h_;
-	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary_table_d_;
-	GACCO_Auxiliary_Table *tbl_district_auxiliary_table_h_;
-	GACCO_Auxiliary_Table *tbl_district_auxiliary_table_d_;
-	GACCO_Auxiliary_Table *tbl_customer_auxiliary_table_h_;
-	GACCO_Auxiliary_Table *tbl_customer_auxiliary_table_d_;
-	GACCO_Auxiliary_Table *tbl_history_auxiliary_table_h_;
-	GACCO_Auxiliary_Table *tbl_history_auxiliary_table_d_;
-	GACCO_Auxiliary_Table *tbl_neworder_auxiliary_table_h_;
-	GACCO_Auxiliary_Table *tbl_neworder_auxiliary_table_d_;
-	GACCO_Auxiliary_Table *tbl_order_auxiliary_table_h_;
-	GACCO_Auxiliary_Table *tbl_order_auxiliary_table_d_;
-	GACCO_Auxiliary_Table *tbl_orderline_auxiliary_table_h_;
-	GACCO_Auxiliary_Table *tbl_orderline_auxiliary_table_d_;
-	GACCO_Auxiliary_Table *tbl_stock_auxiliary_table_h_;
-	GACCO_Auxiliary_Table *tbl_stock_auxiliary_table_d_;
-	GACCO_Auxiliary_Table *tbl_item_auxiliary_table_h_;
-	GACCO_Auxiliary_Table *tbl_item_auxiliary_table_d_;
+	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary_table_d_{nullptr};
+	GACCO_Auxiliary_Table *tbl_district_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_district_auxiliary_table_d_{nullptr};
+	GACCO_Auxiliary_Table *tbl_customer_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_customer_auxiliary_table_d_{nullptr};
+	GACCO_Auxiliary_Table *tbl_history_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_history_auxiliary_table_d_{nullptr};
+	GACCO_Auxiliary_Table *tbl_neworder_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_neworder_auxiliary_table_d_{nullptr};
+	GACCO_Auxiliary_Table *tbl_order_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_order_auxiliary_table_d_{nullptr};
+	GACCO_Auxiliary_Table *tbl_orderline_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_orderline_auxiliary_table_d_{nullptr};
+	GACCO_Auxiliary_Table *tbl_stock_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_stock_auxiliary_table_d_{nullptr};
+	GACCO_Auxiliary_Table *tbl_item_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_item_auxiliary_table_d_{nullptr};
 
-	void *warehouse_sort_temp_storage_ = nullptr;
-	size_t warehouse_sort_temp_storage_bytes_ = 0;
-	void *district_sort_temp_storage_ = nullptr;
-	size_t district_sort_temp_storage_bytes_ = 0;
-	void *customer_sort_temp_storage_ = nullptr;
-	size_t customer_sort_temp_storage_bytes_ = 0;
-	void *stock_sort_temp_storage_ = nullptr;
-	size_t stock_sort_temp_storage_bytes_ = 0;
+	void *warehouse_sort_temp_storage_{nullptr};
+	size_t warehouse_sort_temp_storage_bytes_{0};
+	void *district_sort_temp_storage_{nullptr};
+	size_t district_sort_temp_storage_bytes_{0};
+	void *customer_sort_temp_storage_{nullptr};
+	size_t customer_sort_temp_storage_bytes_{0};
+	void *stock_sort_temp_storage_{nullptr};
+	size_t stock_sort_temp_storage_bytes_{0};
 
-	void *warehouse_scan_temp_storage_ = nullptr;
-	size_t warehouse_scan_temp_storage_bytes_ = 0;
-	void *district_scan_temp_storage_ = nullptr;
-	size_t district_scan_temp_storage_bytes_ = 0;
-	void *customer_scan_temp_storage_ = nullptr;
-	size_t customer_scan_temp_storage_bytes_ = 0;
-	void *stock_scan_temp_storage_ = nullptr;
-	size_t stock_scan_temp_storage_bytes_ = 0;
+	void *warehouse_scan_temp_storage_{nullptr};
+	size_t warehouse_scan_temp_storage_bytes_{0};
+	void *district_scan_temp_storage_{nullptr};
+	size_t district_scan_temp_storage_bytes_{0};
+	void *customer_scan_temp_storage_{nullptr};
+	size_t customer_scan_temp_storage_bytes_{0};
+	void *stock_scan_temp_storage_{nullptr};
+	size_t stock_scan_temp_storage_bytes_{0};
+
+	YCSB_query *ycsb_query_d_{nullptr};
+	GACCO_ycsb_result *ycsb_results_d_{nullptr};
+	size_t tbl_ycsb_size_{0};
+
+	GACCO_Access_Table *tbl_ycsb_access_table_h_{nullptr};
+	GACCO_Access_Table *tbl_ycsb_access_table_d_{nullptr};
+	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary_table_h_{nullptr};
+	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary_table_d_{nullptr};
+
+	void *ycsb_sort_temp_storage_{nullptr};
+	size_t ycsb_sort_temp_storage_bytes_{0};
+	void *ycsb_scan_temp_storage_{nullptr};
+	size_t ycsb_scan_temp_storage_bytes_{0};
 
 	void reset_auxliary_struct();
 
@@ -182,6 +202,8 @@ private:
 	void prepare_neworder_auxiliary();
 
 	void prepare_payment_auxiliary();
+
+	void prepare_ycsb_auxiliary();
 };
 
 __global__ void prepare_neworder_kernel(
@@ -307,4 +329,31 @@ __global__ void exec_payment_kernel(
 	GACCO_Auxiliary_Table *tbl_neworder_auxiliary, GACCO_Auxiliary_Table *tbl_order_auxiliary,
 	GACCO_Auxiliary_Table *tbl_orderline_auxiliary, GACCO_Auxiliary_Table *tbl_stock_auxiliary,
 	GACCO_Auxiliary_Table *tbl_item_auxiliary);
+
+__global__ void prepare_ycsb_kernel(
+	uint32_t batch_size,
+	YCSB_query *ycsb_query,
+	GACCO_ycsb_result *ycsb_result,
+	GACCO_Txn_Aux *txn_aux,
+	YCSB_Table *tbl_ycsb,
+	GACCO_Access_Table *tbl_ycsb_record,
+	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary);
+
+__global__ void init_ycsb_lock(
+	uint32_t batch_size,
+	YCSB_query *ycsb_query,
+	GACCO_ycsb_result *ycsb_result,
+	GACCO_Txn_Aux *txn_aux,
+	GACCO_Access_Table *tbl_ycsb_record,
+	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary,
+	uint32_t tbl_ycsb_size);
+
+__global__ void exec_ycsb_kernel(
+	uint32_t batch_size,
+	YCSB_query *ycsb_query,
+	GACCO_ycsb_result *ycsb_result,
+	GACCO_Txn_Aux *txn_aux,
+	YCSB_Table *tbl_ycsb,
+	GACCO_Access_Table *tbl_ycsb_record,
+	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary);
 #endif //GACCOHANDLE_CUH

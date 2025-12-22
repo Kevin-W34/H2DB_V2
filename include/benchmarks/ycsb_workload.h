@@ -37,7 +37,7 @@ protected:
 		YCSBRandom rng(0); // 确定性种子用于加载数据
 
 		std::cout << "[YCSB] Generating " << table_size << " rows..." << std::endl;
-		for (uint64_t k = 0; k < table_size; ++k) {
+		for (uint32_t k = 0; k < table_size; ++k) {
 			data.push_back(GenerateRow(k, rng));
 		}
 
@@ -48,7 +48,7 @@ protected:
 	}
 
 	// 辅助函数：生成一行随机数据
-	static YCSB_Table GenerateRow(uint64_t key, YCSBRandom &rng) {
+	static YCSB_Table GenerateRow(uint32_t key, YCSBRandom &rng) {
 		YCSB_Table row;
 		row.Y_KEY = key;
 		std::memset(row.Y_FIELD0, 0, YCSB_FIELD_SIZE);

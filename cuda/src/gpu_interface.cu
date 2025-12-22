@@ -138,10 +138,8 @@ void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
 	if (config.use_gpu) {
 		if (config.selected_cc == LTPG) {
 			static_cast<LTPGHandle *>(gpu_handle)->import_ycsb(export_queries);
-			// std::cout << "Unsupported currently" << std::endl;
 		} else if (config.selected_cc == GACCO) {
-			// static_cast<GACCOHandle *>(gpu_handle)->import_ycsb(export_queries);
-			std::cout << "Unsupported currently" << std::endl;
+			static_cast<GACCOHandle *>(gpu_handle)->import_ycsb(export_queries);
 		} else if (config.selected_cc == SUB) {
 			// static_cast<SUBHandle *>(gpu_handle)->import_ycsb(export_queries);
 			std::cout << "Unsupported currently" << std::endl;
