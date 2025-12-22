@@ -1416,7 +1416,7 @@ __global__ void ltpg_commit_ycsb_kernel(
 	if (res) {
 		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 			if (ycsb_queries[thID].requests[i].op == YCSB_OP::UPDATE) {
-				int idx = ycsb_queries[thID].requests[i].key;
+				// int idx = ycsb_queries[thID].requests[i].key;
 			}
 		}
 	}

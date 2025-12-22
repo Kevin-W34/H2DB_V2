@@ -3,6 +3,8 @@
 #ifndef YCSB_WORKER_H
 #define YCSB_WORKER_H
 
+#include <set>
+
 #include "cc_factory.h"
 #include "worker.h"
 #include "ycsb_database.h"
@@ -14,7 +16,9 @@ template<typename HeaderPolicy>
 class YCSBCpuWorker : public Worker {
 public:
 	YCSBCpuWorker(uint32_t id, Workload *workload, Database *db, ScrambledZipfianGenerator *zipf_gen)
-		: Worker(id, workload, db), zipf_gen_(zipf_gen) {
+		: Worker(id, workload, db),
+		  zipf_gen_(zipf_gen),
+		  unique_keys(GetMemoryResource()) {
 	}
 
 	void Init() override {
@@ -37,6 +41,7 @@ protected:
 	YCSBRandom rng_{};
 	YCSB_query query_{};
 	ScrambledZipfianGenerator *zipf_gen_;
+	std::pmr::set<uint64_t> unique_keys;
 
 	void RunBenchmark() override {
 		while (running_.load(std::memory_order_acquire)) {
@@ -68,10 +73,18 @@ protected:
 		std::memset(&query_, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
 
-		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
-			YCSB_Request &req = query_.requests[i];
-
+		auto i = 0;
+		while (unique_keys.size() < YCSB_REQ_PER_TXN) {
+			YCSB_Request &req = query_.requests[i++];
 			req.key = zipf_gen_->Next(rng_);
+			unique_keys.insert(req.key); // 使用 set 自动去重
+		}
+
+		i = 0;
+		for (auto uni_key: unique_keys) {
+			YCSB_Request &req = query_.requests[i++];
+
+			req.key = uni_key;
 
 			double r = rng_.RandomDouble();
 			if (r < config.read_ratio) {
@@ -79,9 +92,8 @@ protected:
 			} else {
 				req.op = YCSB_OP::UPDATE;
 			}
-
-			// req.field_id = rng_.Uniform(0, YCSB_FIELD_COUNT - 1);
 		}
+		unique_keys.clear();
 
 		auto stop = std::chrono::high_resolution_clock::now();
 		stats_.gen_time += std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start).count();
@@ -126,7 +138,8 @@ public:
 	YCSBGpuWorker(uint32_t id, Workload *wl, Database *db, ScrambledZipfianGenerator *zipf_gen)
 		: Worker(id, wl, db),
 		  queries_(GetMemoryResource()),
-		  zipf_gen_(zipf_gen) {
+		  zipf_gen_(zipf_gen),
+		  unique_keys(GetMemoryResource()) {
 		batch_size_ = wl->GetConfig().batch_size;
 		queries_.reserve(batch_size_);
 	}
@@ -159,6 +172,7 @@ protected:
 	YCSBRandom rng_; // 假设的随机数类
 	std::pmr::vector<YCSB_query> queries_;
 	ScrambledZipfianGenerator *zipf_gen_;
+	std::pmr::set<uint64_t> unique_keys;
 
 	uint32_t batch_size_{0};
 	uint32_t commit_cnt_{0};
@@ -198,32 +212,31 @@ protected:
 
 	void GenerateQuery() {
 		YCSB_query query = {};
+		std::memset(&query, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
 
-		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
-			YCSB_Request &req = query.requests[i];
-
-			// 1. 生成 Key (使用 Zipfian 分布)
+		auto i = 0;
+		while (unique_keys.size() < YCSB_REQ_PER_TXN) {
+			YCSB_Request &req = query.requests[i++];
 			req.key = zipf_gen_->Next(rng_);
+			unique_keys.insert(req.key); // 使用 set 自动去重
+		}
 
-			// 2. 决定操作类型 (Read 或 Update)
-			// 假设 config.read_ratio 是 0.0 到 1.0 (例如 0.5)
-			// 如果 rng_.RandomDouble() < read_ratio 则为 READ，否则为 UPDATE
-			// 这里假设 config 中有 read_ratio 字段
+		i = 0;
+		for (auto uni_key: unique_keys) {
+			YCSB_Request &req = query.requests[i++];
+
+			req.key = uni_key;
+
 			double r = rng_.RandomDouble();
 			if (r < config.read_ratio) {
 				req.op = YCSB_OP::READ;
 			} else {
 				req.op = YCSB_OP::UPDATE;
 			}
-
-			// 3. 决定涉及的字段
-			// 标准 YCSB 可能读写所有字段，或者特定字段。
-			// 这里随机选择一个字段进行更新，或者读取。
-			// 如果需要访问整行，逻辑需要在 Execute 阶段处理。
-			// req.field_id = rng_.Uniform(0, YCSB_FIELD_COUNT - 1);
 		}
-		query.txn_id = txn_id_++;
+
+		unique_keys.clear();
 		queries_.push_back(query);
 	}
 
