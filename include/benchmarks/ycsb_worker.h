@@ -73,14 +73,12 @@ protected:
 		std::memset(&query_, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
 
-		auto i = 0;
 		while (unique_keys.size() < YCSB_REQ_PER_TXN) {
-			YCSB_Request &req = query_.requests[i++];
-			req.key = zipf_gen_->Next(rng_);
-			unique_keys.insert(req.key); // 使用 set 自动去重
+			auto key = zipf_gen_->Next(rng_);
+			unique_keys.insert(key); // 使用 set 自动去重
 		}
 
-		i = 0;
+		auto i = 0;
 		for (auto uni_key: unique_keys) {
 			YCSB_Request &req = query_.requests[i++];
 
@@ -215,14 +213,12 @@ protected:
 		std::memset(&query, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
 
-		auto i = 0;
 		while (unique_keys.size() < YCSB_REQ_PER_TXN) {
-			YCSB_Request &req = query.requests[i++];
-			req.key = zipf_gen_->Next(rng_);
-			unique_keys.insert(req.key); // 使用 set 自动去重
+			auto key = zipf_gen_->Next(rng_);
+			unique_keys.insert(key); // 使用 set 自动去重
 		}
 
-		i = 0;
+		auto i = 0;
 		for (auto uni_key: unique_keys) {
 			YCSB_Request &req = query.requests[i++];
 
@@ -235,6 +231,7 @@ protected:
 				req.op = YCSB_OP::UPDATE;
 			}
 		}
+		unique_keys.clear();
 
 		unique_keys.clear();
 		queries_.push_back(query);
