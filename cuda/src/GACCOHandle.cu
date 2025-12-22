@@ -1289,6 +1289,38 @@ __global__ void prepare_ycsb_kernel(
 	YCSB_Table *tbl_ycsb,
 	GACCO_Access_Table *tbl_ycsb_record,
 	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < batch_size) {
+		// 1. 初始化协作组，用于高效计算全局偏移量
+		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+
+		uint32_t offset = 0;
+		// YCSB 每个事务的操作数是固定的，通常定义在 ycsb_config.h 中
+		uint32_t num_requests = YCSB_REQ_PER_TXN;
+
+		// 2. 计算当前 warp/组 的起始偏移量
+		// 只需要由 rank 0 的线程执行一次原子加，然后广播给组内其他线程
+		if (active.thread_rank() == 0) {
+			offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads() * num_requests);
+		}
+		// 广播基准偏移量，并加上当前线程的局部偏移
+		offset = active.shfl(offset, 0) + active.thread_rank() * num_requests;
+
+		auto txn_id = ycsb_query[thID].txn_id;
+
+		// 3. 遍历事务中的每个请求，填充访问表和辅助表
+		for (int i = 0; i < num_requests; ++i) {
+			auto key = ycsb_query[thID].requests[i].key;
+
+			// 填充 Access Table (用于后续排序和依赖检查)
+			tbl_ycsb_record->object_ids[offset + i] = key;
+			tbl_ycsb_record->txn_ids[offset + i] = txn_id;
+
+			// 更新直方图 (Histogram)，统计每个 Key 被访问的次数
+			// 这是 GACCO 算法构建依赖链的关键步骤
+			atomicAdd(&tbl_ycsb_auxiliary->hist[key], 1);
+		}
+	}
 }
 
 __global__ void init_ycsb_lock(
@@ -1299,6 +1331,14 @@ __global__ void init_ycsb_lock(
 	GACCO_Access_Table *tbl_ycsb_record,
 	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary,
 	uint32_t tbl_ycsb_size) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	// 遍历所有数据项 (Key)，初始化锁
+	if (thID < tbl_ycsb_size) {
+		// offset 数组已通过 ExclusiveScan 计算完毕，指向该 Key 在 Access Table 中的起始位置
+		auto offset = tbl_ycsb_auxiliary->offset[thID];
+		// 将锁的所有者初始化为第一个访问该 Key 的事务 ID
+		tbl_ycsb_auxiliary->lock[thID] = tbl_ycsb_record->txn_ids[offset];
+	}
 }
 
 __global__ void exec_ycsb_kernel(
@@ -1309,4 +1349,48 @@ __global__ void exec_ycsb_kernel(
 	YCSB_Table *tbl_ycsb,
 	GACCO_Access_Table *tbl_ycsb_record,
 	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	auto laneID = threadIdx.x & 31;
+	auto warpID = thID >> 5;
+
+	// 每个 Warp 处理一个 YCSB 事务
+	if (warpID < batch_size) {
+		auto txn_id = ycsb_query[warpID].txn_id;
+
+		// 遍历事务中的每个请求 (YCSB_REQ_PER_TXN 通常为 10，适合 Warp 内并发)
+		for (int i = laneID; i < YCSB_REQ_PER_TXN; i += 32) {
+			auto key = ycsb_query[warpID].requests[i].key;
+			auto op = ycsb_query[warpID].requests[i].op;
+
+			bool done = false;
+			// 自旋等待锁
+			while (!done) {
+				volatile uint32_t current_lock = tbl_ycsb_auxiliary->lock[key];
+				// 检查当前锁是否属于本事务
+				if (current_lock == txn_id) {
+					// 1. 进入临界区，增加 Offset (表示处理完一个访问)
+					atomicAdd(&tbl_ycsb_auxiliary->offset[key], 1);
+
+					// 2. 执行实际的读写操作 (模拟)
+					if (op == YCSB_OP::READ) {
+						// 模拟读取操作
+						volatile auto val = tbl_ycsb[key].Y_FIELD0[0];
+					} else if (op == YCSB_OP::UPDATE) {
+						// 模拟写入操作
+						tbl_ycsb[key].Y_FIELD0[0] = 'a';
+					}
+
+					// 3. 移交锁 (Handover Lock) 给下一个事务
+					// 获取下一个访问该 Key 的事务 ID
+					volatile auto next_offset = tbl_ycsb_auxiliary->offset[key];
+					auto next_txn_id = tbl_ycsb_record->txn_ids[next_offset];
+
+					// 原子交换更新锁
+					atomicExch(&tbl_ycsb_auxiliary->lock[key], next_txn_id);
+
+					done = true;
+				}
+			}
+		}
+	}
 }
