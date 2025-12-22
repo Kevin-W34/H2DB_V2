@@ -169,10 +169,14 @@ GACCOHandle::GACCOHandle(const WorkloadConfig &config)
 
 		CUDA_CHECK(cudaMallocHost(&tbl_ycsb_access_table_h_, sizeof(GACCO_Access_Table)));
 		tbl_ycsb_access_table_h_->num_accesses = 0;
-		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->object_ids, batch_size_*sizeof(uint32_t)));
-		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->txn_ids, batch_size_*sizeof(uint32_t)));
-		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->object_ids_out, batch_size_*sizeof(uint32_t)));
-		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->txn_ids_out, batch_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->object_ids,
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->txn_ids,
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->object_ids_out,
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_h_->txn_ids_out,
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&tbl_ycsb_access_table_d_, sizeof(GACCO_Access_Table)));
 		CUDA_CHECK(cudaMemcpy(tbl_ycsb_access_table_d_,tbl_ycsb_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice));
@@ -189,7 +193,7 @@ GACCOHandle::GACCOHandle(const WorkloadConfig &config)
 			ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
 			tbl_ycsb_access_table_h_->txn_ids, tbl_ycsb_access_table_h_->txn_ids_out,
 			tbl_ycsb_access_table_h_->object_ids, tbl_ycsb_access_table_h_->object_ids_out,
-			batch_size_);
+			batch_size_ * YCSB_REQ_PER_TXN);
 		CUDA_CHECK(cudaMalloc(&ycsb_sort_temp_storage_,ycsb_sort_temp_storage_bytes_));
 		cub::DeviceScan::ExclusiveScan(
 			ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
@@ -528,13 +532,13 @@ void GACCOHandle::reset_auxliary_struct() {
 		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids,0xff,
-			batch_size_*sizeof(uint32_t),copy_stream_));
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids,0xff,
-			batch_size_*sizeof(uint32_t),copy_stream_));
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids_out,0xff,
-			batch_size_*sizeof(uint32_t),copy_stream_));
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids_out,0xff,
-			batch_size_*sizeof(uint32_t),copy_stream_));
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_ycsb_access_table_d_,tbl_ycsb_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
 
@@ -641,13 +645,13 @@ void GACCOHandle::clear_auxiliary_struct() {
 			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids,0xff,
-			batch_size_*sizeof(uint32_t),copy_stream_));
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids,0xff,
-			batch_size_*sizeof(uint32_t),copy_stream_));
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids_out,0xff,
-			batch_size_*sizeof(uint32_t),copy_stream_));
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids_out,0xff,
-			batch_size_*sizeof(uint32_t),copy_stream_));
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_ycsb_access_table_d_,tbl_ycsb_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
 
@@ -846,18 +850,18 @@ void GACCOHandle::prepare_ycsb_auxiliary() {
 		ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
 		tbl_ycsb_access_table_h_->txn_ids, tbl_ycsb_access_table_h_->txn_ids_out,
 		tbl_ycsb_access_table_h_->object_ids, tbl_ycsb_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, ycsb_stream_);
+		batch_size_ * YCSB_REQ_PER_TXN, 0, sizeof(uint32_t) * 8, ycsb_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
 		tbl_ycsb_access_table_h_->object_ids_out, tbl_ycsb_access_table_h_->object_ids,
 		tbl_ycsb_access_table_h_->txn_ids_out, tbl_ycsb_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, ycsb_stream_);
+		batch_size_ * YCSB_REQ_PER_TXN, 0, sizeof(uint32_t) * 8, ycsb_stream_);
 	cub::DeviceScan::ExclusiveScan(
 		ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
 		tbl_ycsb_auxiliary_table_h_->hist, tbl_ycsb_auxiliary_table_h_->offset,
 		cub::Sum(), 0, tbl_ycsb_size_, ycsb_stream_);
 	init_ycsb_lock<<<(tbl_ycsb_size_ + 255) / 256,256,0,ycsb_stream_>>>(
-		batch_size_, ycsb_query_d_, ycsb_results_d_,
+		batch_size_ * YCSB_REQ_PER_TXN, ycsb_query_d_, ycsb_results_d_,
 		txn_aux_d_, tbl_ycsb_access_table_d_,
 		tbl_ycsb_auxiliary_table_d_, tbl_ycsb_size_);
 }
