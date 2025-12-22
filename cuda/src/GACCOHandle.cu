@@ -431,7 +431,7 @@ void GACCOHandle::run(void *gpu_db_handle) {
 			tbl_ycsb_access_table_d_, tbl_ycsb_auxiliary_table_d_);
 		CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 		prepare_ycsb_auxiliary();
-		exec_ycsb_kernel<<<(batch_size_ + 255) / 256, 256, 0, exec_stream_>>>(
+		exec_ycsb_kernel<<<(batch_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
 			batch_size_, ycsb_query_d_, ycsb_results_d_,
 			txn_aux_d_, ycsb_db->get_ycsb(),
 			tbl_ycsb_access_table_d_, tbl_ycsb_auxiliary_table_d_);
@@ -531,23 +531,6 @@ void GACCOHandle::reset_auxliary_struct() {
 			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 	} else if (config_.benchmark == YCSB) {
-		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids,0xff,
-			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids,0xff,
-			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids_out,0xff,
-			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->txn_ids_out,0xff,
-			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemcpyAsync(tbl_ycsb_access_table_d_,tbl_ycsb_access_table_h_,
-			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
-
-		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->hist,0,
-			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->offset,0,
-			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->lock,0,
-			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
 	} else {
 	}
 }
@@ -864,6 +847,7 @@ void GACCOHandle::prepare_ycsb_auxiliary() {
 		batch_size_ * YCSB_REQ_PER_TXN, ycsb_query_d_, ycsb_results_d_,
 		txn_aux_d_, tbl_ycsb_access_table_d_,
 		tbl_ycsb_auxiliary_table_d_, tbl_ycsb_size_);
+	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 }
 
 
@@ -1334,10 +1318,15 @@ __global__ void init_ycsb_lock(
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
 	// 遍历所有数据项 (Key)，初始化锁
 	if (thID < tbl_ycsb_size) {
-		// offset 数组已通过 ExclusiveScan 计算完毕，指向该 Key 在 Access Table 中的起始位置
-		auto offset = tbl_ycsb_auxiliary->offset[thID];
-		// 将锁的所有者初始化为第一个访问该 Key 的事务 ID
-		tbl_ycsb_auxiliary->lock[thID] = tbl_ycsb_record->txn_ids[offset];
+		if (tbl_ycsb_auxiliary->hist[thID] > 0) {
+			// offset 数组已通过 ExclusiveScan 计算完毕，指向该 Key 在 Access Table 中的起始位置
+			auto offset = tbl_ycsb_auxiliary->offset[thID];
+			// 将锁的所有者初始化为第一个访问该 Key 的事务 ID
+			tbl_ycsb_auxiliary->lock[thID] = tbl_ycsb_record->txn_ids[offset];
+		} else {
+			// 如果未被访问，将锁设置为无效值 (例如 0xFFFFFFFF)
+			tbl_ycsb_auxiliary->lock[thID] = 0xFFFFFFFF;
+		}
 	}
 }
 
@@ -1369,6 +1358,7 @@ __global__ void exec_ycsb_kernel(
 				// 检查当前锁是否属于本事务
 				if (current_lock == txn_id) {
 					// 1. 进入临界区，增加 Offset (表示处理完一个访问)
+					// 注意：这里 offset 被更新为指向下一个访问者的索引
 					atomicAdd(&tbl_ycsb_auxiliary->offset[key], 1);
 
 					// 2. 执行实际的读写操作 (模拟)
@@ -1381,12 +1371,28 @@ __global__ void exec_ycsb_kernel(
 					}
 
 					// 3. 移交锁 (Handover Lock) 给下一个事务
-					// 获取下一个访问该 Key 的事务 ID
+					// 获取下一个访问该 Key 的 offset
 					volatile auto next_offset = tbl_ycsb_auxiliary->offset[key];
-					auto next_txn_id = tbl_ycsb_record->txn_ids[next_offset];
 
-					// 原子交换更新锁
-					atomicExch(&tbl_ycsb_auxiliary->lock[key], next_txn_id);
+					// [FIX] 检查 next_offset 是否越界，以及是否属于同一个 Key
+					// Access Table 是按 object_id (Key) 排序的，所以必须检查 object_ids[next_offset] == key
+					uint32_t max_accesses = batch_size * YCSB_REQ_PER_TXN;
+					bool has_next = false;
+
+					if (next_offset < max_accesses) {
+						if (tbl_ycsb_record->object_ids[next_offset] == key) {
+							has_next = true;
+						}
+					}
+
+					if (has_next) {
+						// 只有存在下一个访问者时，才读取 txn_id 并更新锁
+						auto next_txn_id = tbl_ycsb_record->txn_ids[next_offset];
+						atomicExch(&tbl_ycsb_auxiliary->lock[key], next_txn_id);
+					} else {
+						// 如果是最后一个访问者，将锁设置为无效/释放状态
+						atomicExch(&tbl_ycsb_auxiliary->lock[key], 0xFFFFFFFF);
+					}
 
 					done = true;
 				}
