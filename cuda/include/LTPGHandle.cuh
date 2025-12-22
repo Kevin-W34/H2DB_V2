@@ -50,6 +50,10 @@ struct alignas(16) LTPG_payment_result {
 	uint32_t raw, war, waw;
 };
 
+struct LTPG_ycsb_result {
+	uint32_t raw, war, waw;
+};
+
 
 struct LTPG_Result {
 	uint32_t commit_cnt;
@@ -130,6 +134,7 @@ private:
 	YCSB_query *ycsb_query_d_{nullptr};
 	size_t tbl_ycsb_size_{0};
 	LTPG_Conflict_Marker *tbl_ycsb_marker_d_{nullptr};
+	LTPG_ycsb_result *ycsb_results_d_{nullptr};
 
 	void clear_auxiliary_struct();
 };
@@ -154,7 +159,7 @@ __global__ void LTPG_execute_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -172,7 +177,7 @@ __global__ void LTPG_execute_neworder_warehouse_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -190,7 +195,7 @@ __global__ void LTPG_execute_neworder_district_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -208,7 +213,7 @@ __global__ void LTPG_execute_neworder_customer_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -226,7 +231,7 @@ __global__ void LTPG_execute_neworder_stock_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -244,7 +249,7 @@ __global__ void LTPG_execute_payment_warehouse_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -262,7 +267,7 @@ __global__ void LTPG_execute_payment_district_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -280,7 +285,7 @@ __global__ void LTPG_execute_payment_customer_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -298,7 +303,7 @@ __global__ void ltpg_validate_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -316,7 +321,7 @@ __global__ void ltpg_validate_neworder_warehouse_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -334,7 +339,7 @@ __global__ void ltpg_validate_neworder_district_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -352,7 +357,7 @@ __global__ void ltpg_validate_neworder_customer_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -370,7 +375,7 @@ __global__ void ltpg_validate_neworder_stock_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -388,7 +393,7 @@ __global__ void ltpg_validate_payment_customer_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -406,7 +411,7 @@ __global__ void ltpg_commit_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -424,7 +429,7 @@ __global__ void ltpg_commit_neworder_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -442,7 +447,7 @@ __global__ void ltpg_commit_payment_kernel(
 	NEWORDER_Table *neworder_table, ORDER_Table *order_table,
 	ORDERLINE_Table *orderline_table, STOCK_Table *stock_table,
 	ITEM_Table *item_table, const CUSTOMER_clast_index *customer_clast_index,
-	int neworder_cnt, int payment_cnt,
+	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_queries,
 	TPCC_Payment_query *payment_queries,
 	LTPG_neworder_result *neworder_results,
@@ -453,5 +458,29 @@ __global__ void ltpg_commit_payment_kernel(
 	LTPG_Conflict_Marker *neworder_cm, LTPG_Conflict_Marker *order_cm,
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
+
+__global__ void ltpg_execute_ycsb_kernel(
+	YCSB_Table *ycsb_table,
+	uint32_t batch_size,
+	YCSB_query *ycsb_queries,
+	LTPG_ycsb_result *ycsb_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *ycsb_cm);
+
+__global__ void ltpg_validate_ycsb_kernel(
+	YCSB_Table *ycsb_table,
+	uint32_t batch_size,
+	YCSB_query *ycsb_queries,
+	LTPG_ycsb_result *ycsb_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *ycsb_cm);
+
+__global__ void ltpg_commit_ycsb_kernel(
+	YCSB_Table *ycsb_table,
+	uint32_t batch_size,
+	YCSB_query *ycsb_queries,
+	LTPG_ycsb_result *ycsb_results,
+	LTPG_Txn_Aux *result,
+	LTPG_Conflict_Marker *ycsb_cm);
 
 #endif //LTPGHANDLE_CUH
