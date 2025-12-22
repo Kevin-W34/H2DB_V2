@@ -137,19 +137,19 @@ void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
                          void *gpu_handle) {
 	if (config.use_gpu) {
 		if (config.selected_cc == LTPG) {
-			// static_cast<LTPGHandle *>(gpu_handle)->import_ycsb(export_queries);
-			std::cout << "Unsupported currently" << std::endl;
+			static_cast<LTPGHandle *>(gpu_handle)->import_ycsb(export_queries);
+			// std::cout << "Unsupported currently" << std::endl;
 		} else if (config.selected_cc == GACCO) {
-			// static_cast<GACCOHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			// static_cast<GACCOHandle *>(gpu_handle)->import_ycsb(export_queries);
 			std::cout << "Unsupported currently" << std::endl;
 		} else if (config.selected_cc == SUB) {
-			// static_cast<SUBHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			// static_cast<SUBHandle *>(gpu_handle)->import_ycsb(export_queries);
 			std::cout << "Unsupported currently" << std::endl;
 		} else if (config.selected_cc == SUBSTREAM) {
-			// static_cast<SUBStreamHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			// static_cast<SUBStreamHandle *>(gpu_handle)->import_ycsb(export_queries);
 			std::cout << "Unsupported currently" << std::endl;
 		} else if (config.selected_cc == EPIC) {
-			// static_cast<EPICHandle *>(gpu_handle)->import_tpcc(export_queries, type);
+			// static_cast<EPICHandle *>(gpu_handle)->import_ycsb(export_queries);
 			std::cout << "Unsupported currently" << std::endl;
 		} else if (config.selected_cc == THEO) {
 			static_cast<THEOHandle *>(gpu_handle)->import_ycsb(export_queries);

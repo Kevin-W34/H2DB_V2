@@ -64,6 +64,8 @@ public:
 
 	void import_tpcc(void *export_queries, TPCC_OP type);
 
+	void import_ycsb(void *export_queries);
+
 	void print_stats();
 
 	void run(void *gpu_db_handle);
@@ -124,6 +126,10 @@ private:
 	LTPG_Conflict_Marker *tbl_orderline_marker_d_{nullptr};
 	LTPG_Conflict_Marker *tbl_item_marker_d_{nullptr};
 	LTPG_Conflict_Marker *tbl_stock_marker_d_{nullptr};
+
+	YCSB_query *ycsb_query_d_{nullptr};
+	size_t tbl_ycsb_size_{0};
+	LTPG_Conflict_Marker *tbl_ycsb_marker_d_{nullptr};
 
 	void clear_auxiliary_struct();
 };
