@@ -1338,18 +1338,18 @@ __global__ void exec_ycsb_kernel(
 	YCSB_Table *tbl_ycsb,
 	GACCO_Access_Table *tbl_ycsb_record,
 	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
+	// [修改] 直接计算全局线程 ID，每个线程处理一个事务
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	auto laneID = threadIdx.x & 31;
-	auto warpID = thID >> 5;
 
-	// 每个 Warp 处理一个 YCSB 事务
-	if (warpID < batch_size) {
-		auto txn_id = ycsb_query[warpID].txn_id;
+	// [修改] 只需要判断 thID 是否在 batch_size 范围内
+	if (thID < batch_size) {
+		auto txn_id = ycsb_query[thID].txn_id;
 
-		// 遍历事务中的每个请求 (YCSB_REQ_PER_TXN 通常为 10，适合 Warp 内并发)
-		for (int i = laneID; i < YCSB_REQ_PER_TXN; i += 32) {
-			auto key = ycsb_query[warpID].requests[i].key;
-			auto op = ycsb_query[warpID].requests[i].op;
+		// [修改] 单线程串行遍历处理所有请求
+		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
+			// [修改] 使用 thID 索引，不再使用 warpID
+			auto key = ycsb_query[thID].requests[i].key;
+			auto op = ycsb_query[thID].requests[i].op;
 
 			bool done = false;
 			// 自旋等待锁
@@ -1357,28 +1357,23 @@ __global__ void exec_ycsb_kernel(
 				volatile uint32_t current_lock = tbl_ycsb_auxiliary->lock[key];
 				// 检查当前锁是否属于本事务
 				if (current_lock == txn_id) {
-					// 1. 进入临界区，增加 Offset (表示处理完一个访问)
-					// 注意：这里 offset 被更新为指向下一个访问者的索引
+					// 1. 进入临界区，增加 Offset
 					atomicAdd(&tbl_ycsb_auxiliary->offset[key], 1);
 
 					// 2. 执行实际的读写操作 (模拟)
 					if (op == YCSB_OP::READ) {
-						// 模拟读取操作
 						volatile auto val = tbl_ycsb[key].Y_FIELD0[0];
 					} else if (op == YCSB_OP::UPDATE) {
-						// 模拟写入操作
 						tbl_ycsb[key].Y_FIELD0[0] = 'a';
 					}
 
 					// 3. 移交锁 (Handover Lock) 给下一个事务
-					// 获取下一个访问该 Key 的 offset
 					volatile auto next_offset = tbl_ycsb_auxiliary->offset[key];
 
-					// [FIX] 检查 next_offset 是否越界，以及是否属于同一个 Key
-					// Access Table 是按 object_id (Key) 排序的，所以必须检查 object_ids[next_offset] == key
 					uint32_t max_accesses = batch_size * YCSB_REQ_PER_TXN;
 					bool has_next = false;
 
+					// 边界检查：确保 offset 未越界且下一个访问者仍针对同一个 Key
 					if (next_offset < max_accesses) {
 						if (tbl_ycsb_record->object_ids[next_offset] == key) {
 							has_next = true;
@@ -1386,12 +1381,12 @@ __global__ void exec_ycsb_kernel(
 					}
 
 					if (has_next) {
-						// 只有存在下一个访问者时，才读取 txn_id 并更新锁
 						auto next_txn_id = tbl_ycsb_record->txn_ids[next_offset];
-						atomicExch(&tbl_ycsb_auxiliary->lock[key], next_txn_id);
+						// 使用 CAS 确保安全性
+						atomicCAS(&tbl_ycsb_auxiliary->lock[key], txn_id, next_txn_id);
 					} else {
-						// 如果是最后一个访问者，将锁设置为无效/释放状态
-						atomicExch(&tbl_ycsb_auxiliary->lock[key], 0xFFFFFFFF);
+						// 最后一个访问者释放锁
+						atomicCAS(&tbl_ycsb_auxiliary->lock[key], txn_id, 0xFFFFFFFF);
 					}
 
 					done = true;
