@@ -22,20 +22,20 @@ THEOHandle::THEOHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMalloc(&payment_query_d_, payment_size_ * sizeof(TPCC_Payment_query)));
 		CUDA_CHECK(cudaMalloc(&neworder_results_d_, neworder_size_ * sizeof(THEO_neworder_result)));
 		CUDA_CHECK(cudaMalloc(&payment_results_d_, payment_size_ * sizeof(THEO_payment_result)));
-
-		CUDA_CHECK(cudaMallocHost(&txn_aux_h_,sizeof(THEO_Txn_Aux)));
-		CUDA_CHECK(cudaMalloc(&txn_aux_h_->order_id, tbl_district_size_ * sizeof(uint32_t)));
-		CUDA_CHECK(cudaMalloc(&txn_aux_h_->neworder_id, tbl_district_size_ * sizeof(uint32_t)));
-		CUDA_CHECK(cudaMalloc(&txn_aux_h_->history_id, tbl_district_size_ * sizeof(uint32_t)));
-		CUDA_CHECK(cudaMalloc(&txn_aux_h_->orderline_id, tbl_district_size_ * sizeof(uint32_t)));
-		CUDA_CHECK(cudaMalloc(&txn_aux_d_,sizeof(THEO_Txn_Aux)));
-		CUDA_CHECK(cudaMemcpy(txn_aux_d_,txn_aux_h_,
-			sizeof(THEO_Txn_Aux),cudaMemcpyHostToDevice));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaMalloc(&ycsb_query_d_,batch_size_ * sizeof(YCSB_Table)));
 	}
 	CUDA_CHECK(cudaStreamCreate(&copy_stream_));
 	CUDA_CHECK(cudaStreamCreate(&exec_stream_));
+
+	CUDA_CHECK(cudaMallocHost(&txn_aux_h_,sizeof(THEO_Txn_Aux)));
+	CUDA_CHECK(cudaMalloc(&txn_aux_h_->order_id, tbl_district_size_ * sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&txn_aux_h_->neworder_id, tbl_district_size_ * sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&txn_aux_h_->history_id, tbl_district_size_ * sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&txn_aux_h_->orderline_id, tbl_district_size_ * sizeof(uint32_t)));
+	CUDA_CHECK(cudaMalloc(&txn_aux_d_,sizeof(THEO_Txn_Aux)));
+	CUDA_CHECK(cudaMemcpy(txn_aux_d_,txn_aux_h_,
+		sizeof(THEO_Txn_Aux),cudaMemcpyHostToDevice));
 
 
 	clear_auxiliary_struct();
@@ -49,19 +49,19 @@ THEOHandle::~THEOHandle() {
 		CUDA_CHECK(cudaFree(payment_query_d_));
 		CUDA_CHECK(cudaFree(neworder_results_d_));
 		CUDA_CHECK(cudaFree(payment_results_d_));
-
-		CUDA_CHECK(cudaFree(txn_aux_h_->order_id));
-		CUDA_CHECK(cudaFree(txn_aux_h_->neworder_id));
-		CUDA_CHECK(cudaFree(txn_aux_h_->history_id));
-		CUDA_CHECK(cudaFree(txn_aux_h_->orderline_id));
-		CUDA_CHECK(cudaFreeHost(txn_aux_h_));
-		CUDA_CHECK(cudaFree(txn_aux_d_));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaFree(ycsb_query_d_));
 	}
 
 	CUDA_CHECK(cudaStreamDestroy(copy_stream_));
 	CUDA_CHECK(cudaStreamDestroy(exec_stream_));
+
+	CUDA_CHECK(cudaFree(txn_aux_h_->order_id));
+	CUDA_CHECK(cudaFree(txn_aux_h_->neworder_id));
+	CUDA_CHECK(cudaFree(txn_aux_h_->history_id));
+	CUDA_CHECK(cudaFree(txn_aux_h_->orderline_id));
+	CUDA_CHECK(cudaFreeHost(txn_aux_h_));
+	CUDA_CHECK(cudaFree(txn_aux_d_));
 
 
 	PrintGpuMemoryUsage();
@@ -132,20 +132,18 @@ void THEOHandle::clear_auxiliary_struct() {
 			neworder_size_*sizeof(THEO_neworder_result),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(payment_results_d_,0,
 			payment_size_*sizeof(THEO_payment_result),copy_stream_));
-
-		CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->neworder_id,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->history_id,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->orderline_id,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
-		// txn_aux_h_->commit_cnt = 0;
-		// txn_aux_h_->abort_cnt = 0;
-		CUDA_CHECK(cudaMemcpyAsync(txn_aux_d_,txn_aux_h_,
-			sizeof(THEO_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
 	} else if (config_.benchmark == YCSB) {
 	} else {
 	}
+
+	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
+		tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->neworder_id,0,
+		tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->history_id,0,
+		tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->orderline_id,0,
+		tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(txn_aux_d_,txn_aux_h_,
+		sizeof(THEO_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
 }
