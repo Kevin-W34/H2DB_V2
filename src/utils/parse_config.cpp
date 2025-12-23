@@ -49,6 +49,8 @@ WorkloadConfig parse_config(int argc, char **argv) {
 			if (i + 1 < argc) config.num_threads = std::stoi(argv[++i]);
 		} else if (arg == "--duration") {
 			if (i + 1 < argc) config.duration_seconds = std::stoi(argv[++i]);
+		} else if (arg == "--benchmark") {
+			if (i + 1 < argc) config.benchmark = std::stoi(argv[++i]);
 		} else if (arg == "--use-gpu") {
 			if (i + 1 < argc) config.use_gpu = (std::stoi(argv[++i]) != 0);
 		} else if (arg == "--batch-size") {

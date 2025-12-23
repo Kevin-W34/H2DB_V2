@@ -41,7 +41,7 @@ BENCH_YCSB=1
 # YCSB: SF=4 -> 4,000,000 rows
 SF_YCSB=4
 # TPCC: SF=10 -> 10 Warehouses (GPU通常需要更多数据来掩盖延迟，可根据显存调整)
-SF_TPCC=10
+SF_TPCC=16
 
 # GPU 默认配置
 DEFAULT_BATCH=1024    # 2的幂次方
@@ -238,7 +238,7 @@ echo "" >> $OUTPUT_FILE
 echo ">>> [Experiment 5] TPC-C Performance (Varying NewOrder %)" | tee -a $OUTPUT_FILE
 
 # NewOrder 比例: 0.5(50%), 0.8(80%), 1.0(100% NewOrder)
-NEW_ORDER_RATES=(0.5 0.8 1.0)
+NEW_ORDER_RATES=(0 0.5 1.0)
 
 for i in "${!GPU_TARGET_IDS[@]}"; do
     cc=${GPU_TARGET_IDS[$i]}
