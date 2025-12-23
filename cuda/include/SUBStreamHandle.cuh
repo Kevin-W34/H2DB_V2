@@ -38,6 +38,9 @@ struct alignas(16) SUBStream_payment_result {
 	uint32_t c_id;
 };
 
+struct alignas(16) SUBStream_ycsb_result {
+	uint32_t txn_id;
+};
 
 struct alignas(16) SUBStream_Result {
 	uint32_t commit_cnt;
@@ -95,6 +98,29 @@ struct alignas(16) SUBStream_stock_update_tuple {
 	}
 };
 
+struct alignas(16) SUBStream_ycsb_update_tuple {
+	uint32_t s_qty;
+
+	// 构造函数
+	__host__ __device__
+	SUBStream_ycsb_update_tuple() : s_qty(0) {
+	}
+
+	// 构造函数 - 便于初始化
+	__host__ __device__
+	SUBStream_ycsb_update_tuple(uint64_t q, uint64_t y, uint64_t o, uint64_t r)
+		: s_qty(q){
+	}
+
+	// 用于 CUB Reduce 的加法重载
+	__host__ __device__ __forceinline__
+	SUBStream_ycsb_update_tuple operator+(const SUBStream_ycsb_update_tuple &other) const {
+		SUBStream_ycsb_update_tuple sum;
+		sum.s_qty = s_qty + other.s_qty;
+		return sum;
+	}
+};
+
 class SUBStreamHandle {
 public:
 	SUBStreamHandle(const WorkloadConfig &config);
@@ -102,6 +128,8 @@ public:
 	~SUBStreamHandle();
 
 	void import_tpcc(void *export_queries, TPCC_OP type);
+
+	void import_ycsb(void *export_queries);
 
 	void print_stats();
 
@@ -116,6 +144,7 @@ private:
 
 	cudaStream_t customer_stream_;
 	cudaStream_t stock_stream_;
+	cudaStream_t ycsb_stream_;
 
 	uint32_t batch_size_{0};
 	uint32_t neworder_size_{0};
@@ -130,6 +159,7 @@ private:
 	size_t tbl_orderline_size_{0};
 	size_t tbl_stock_size_{0};
 	size_t tbl_item_size_{0};
+	size_t tbl_ycsb_size{0};
 
 	uint32_t batch_cnt_{0};
 	uint32_t commit_cnt_{0};
@@ -187,13 +217,39 @@ private:
 	void *stock_scan_temp_storage_{nullptr};
 	size_t stock_scan_temp_storage_bytes_ = 0;
 
+	YCSB_query *ycsb_query_h_{nullptr};
+	YCSB_query *ycsb_query_d_{nullptr};
+	SUBStream_ycsb_result *ycsb_results_d_{nullptr};
+	SUBStream_ycsb_result *ycsb_results_h_{nullptr};
+
+	uint32_t *ycsb_update_keys_d_{nullptr};
+	uint32_t *ycsb_update_keys_d_sorted_{nullptr};
+	uint32_t *ycsb_update_keys_d_uni_{nullptr};
+	SUBStream_ycsb_update_tuple *ycsb_update_results_d_{nullptr};
+	SUBStream_ycsb_update_tuple *ycsb_update_results_d_sorted_{nullptr};
+	SUBStream_ycsb_update_tuple *ycsb_update_results_d_uni_{nullptr};
+	uint32_t *ycsb_num_runs_d_out_{nullptr};
+	uint32_t *ycsb_counts_d_{nullptr};
+	uint32_t *ycsb_offsets_d_{nullptr};
+
+	void *ycsb_sort_temp_storage_{nullptr};
+	size_t ycsb_sort_temp_storage_bytes_ = 0;
+
+	void *ycsb_reduce_temp_storage_{nullptr};
+	size_t ycsb_reduce_temp_storage_bytes_ = 0;
+
+	void *ycsb_scan_temp_storage_{nullptr};
+	size_t ycsb_scan_temp_storage_bytes_ = 0;
+
 	void clear_auxiliary_struct();
 
-	void prepare_kernel();
+	void prepare_tpcc_kernel();
+
+	void prepare_ycsb_kernel();
 
 	void tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db);
 
-	// void ycsb_async_cpu_process(void *ycsb_db);
+	void ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db);
 };
 
 __global__ void flatten_customer_updates_kernel(
@@ -246,5 +302,21 @@ __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *offsets,
 	SUBStream_stock_update_tuple *sorted_stock_vals,
 	STOCK_Table *stock_table);
+
+__global__ void flatten_ycsb_updates_kernel(
+	int batch_size,
+	YCSB_query *ycsb_query,
+	SUBStream_ycsb_result *ycsb_results,
+	SUBStream_Txn_Aux *txn_aux,
+	uint32_t *out_keys,
+	SUBStream_ycsb_update_tuple *out_vals);
+
+__global__ void SUBStream_execute_ycsb_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	uint32_t *counts,
+	uint32_t *offsets,
+	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
+	YCSB_Table *ycsb_table);
 
 #endif //SUBSTREAMHANDLE_CUH

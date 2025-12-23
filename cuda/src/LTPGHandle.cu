@@ -328,15 +328,22 @@ void LTPGHandle::run(void *gpu_db_handle) {
 }
 
 void LTPGHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
-	CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
-	commit_cnt = commit_cnt_;
-	abort_cnt = abort_cnt_;
-	// commit_cnt = batch_size_;
-	// abort_cnt = 0;
-	total_commit_cnt_ += commit_cnt;
-	total_abort_cnt_ += abort_cnt;
-	commit_cnt_ = 0;
-	abort_cnt_ = 0;
+	if (config_.benchmark == TPCC) {
+		commit_cnt = commit_cnt_;
+		abort_cnt = abort_cnt_;
+		total_commit_cnt_ += commit_cnt;
+		total_abort_cnt_ += abort_cnt;
+		commit_cnt_ = 0;
+		abort_cnt_ = 0;
+	} else if (config_.benchmark == YCSB) {
+		commit_cnt = commit_cnt_;
+		abort_cnt = abort_cnt_;
+		total_commit_cnt_ += commit_cnt;
+		total_abort_cnt_ += abort_cnt;
+		commit_cnt_ = 0;
+		abort_cnt_ = 0;
+	} else {
+	}
 }
 
 void LTPGHandle::clear_auxiliary_struct() {
