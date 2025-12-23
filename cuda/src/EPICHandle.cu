@@ -1396,7 +1396,7 @@ __global__ void execute_ycsb_kernel(
 	uint32_t ver_idx = plan.version_index;
 	bool is_write = plan.is_write;
 	bool is_read_initial = plan.is_read_initial;
-	uint32_t txn_id = plan.txn_id;
+	// uint32_t txn_id = plan.txn_id;
 
 	uint32_t local_row_key; // 寄存器/栈上的临时行数据
 
