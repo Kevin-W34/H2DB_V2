@@ -1396,14 +1396,14 @@ __global__ void execute_ycsb_kernel(
 	uint32_t ver_idx = plan.version_index;
 	bool is_write = plan.is_write;
 	bool is_read_initial = plan.is_read_initial;
-	// uint32_t txn_id = plan.txn_id;
+	uint32_t txn_id = plan.txn_id;
 
-	uint32_t local_row_key; // 寄存器/栈上的临时行数据
+	uint32_t local_txn_id; // 寄存器/栈上的临时行数据
 
 	if (is_read_initial) {
-		local_row_key = tbl_ycsb[key].Y_KEY;
+		local_txn_id = tbl_ycsb[key].Y_KEY;
 		if (is_write) {
-			scratchpad[ver_idx].key = local_row_key;
+			scratchpad[ver_idx].txn_id = txn_id;
 			scratchpad[ver_idx].readyFlag = true;
 		}
 	}
@@ -1415,8 +1415,8 @@ __global__ void execute_ycsb_kernel(
 				volatile auto flag_ptr = scratchpad[ver_idx - 1].readyFlag;
 				if (flag_ptr) {
 					// 读取依赖版本
-					local_row_key = scratchpad[ver_idx - 1].key;
-					scratchpad[ver_idx].key = local_row_key;
+					local_txn_id = scratchpad[ver_idx - 1].txn_id;
+					scratchpad[ver_idx].txn_id = local_txn_id;
 					scratchpad[ver_idx].readyFlag = true;
 					done = true;
 				}

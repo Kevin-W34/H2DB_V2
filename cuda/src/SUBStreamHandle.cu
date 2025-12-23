@@ -490,10 +490,13 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
 	for (auto i = 0; i < batch_size_; ++i) {
 		auto query = ycsb_query_h_[i];
-		// auto txn_id = query.txn_id;
+		auto txn_id = query.txn_id;
 		for (auto j = 0; j < YCSB_REQ_PER_TXN; ++j) {
-			// auto key = query.requests[j].key;
-			// auto op = query.requests[j].op;
+			auto key = query.requests[j].key;
+			auto op = query.requests[j].op;
+			if (key < SUBSTREAM_POPULAR_RANGE && op == YCSB_OP::UPDATE) {
+				ycsb_db->get_ycsb_cpu()[key].txn_id = txn_id;
+			}
 		}
 	}
 }
@@ -771,8 +774,10 @@ __global__ void flatten_ycsb_updates_kernel(
 	YCSB_Request req = ycsb_query[txn_idx].requests[req_idx];
 	auto txn_id = ycsb_query[txn_idx].txn_id;
 
-	out_keys[idx] = req.key;
-	out_vals[idx].txn_id = txn_id;
+	if (req.key >= SUBSTREAM_POPULAR_RANGE) {
+		out_keys[idx] = req.key;
+		out_vals[idx].txn_id = txn_id;
+	}
 }
 
 __global__ void SUBStream_execute_ycsb_kernel(
@@ -799,7 +804,7 @@ __global__ void SUBStream_execute_ycsb_kernel(
 		offset_start = offsets[(warpGlobalID << 5) + laneID];
 
 		if (count == 1 && row_id != 0xffffffff) {
-
+			ycsb_table[row_id].txn_id = sorted_ycsb_vals[offset_start].txn_id;
 		}
 	}
 
@@ -813,12 +818,23 @@ __global__ void SUBStream_execute_ycsb_kernel(
 		auto cur_count = warp.shfl(count, task_rank);
 		auto cur_offset_start = warp.shfl(offset_start, task_rank);
 
-		for (int i = laneID; i < cur_count; i += 32) {
+		uint32_t last_txn_id{0};
 
+		for (int i = laneID; i < cur_count; i += 32) {
+			auto val = sorted_ycsb_vals[cur_offset_start + i];
+			last_txn_id = last_txn_id > val.txn_id ? last_txn_id : val.txn_id;
 		}
 
+		for (int offset = 16; offset > 0; offset /= 2) {
+			// 获取 warp 中偏移 offset 处的线程的值
+			auto other_txn_id = warp.shfl_down(last_txn_id, offset);
+			// 如果对方的值更大，则更新自己的值
+			if (other_txn_id > last_txn_id) {
+				last_txn_id = other_txn_id;
+			}
+		}
 		if (laneID == 0) {
-
+			ycsb_table[cur_row_id].txn_id = last_txn_id;
 		}
 
 		res &= ~(1u << task_rank);
