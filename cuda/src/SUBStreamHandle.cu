@@ -317,8 +317,8 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
 
-		flatten_ycsb_updates_kernel<<<(batch_size_ + 255) / 256,256,0,ycsb_stream_>>>(
-			batch_size_,
+		flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+			batch_size_ * YCSB_REQ_PER_TXN,
 			ycsb_query_d_,
 			ycsb_results_d_,
 			txn_aux_d_, ycsb_update_keys_d_,
@@ -761,6 +761,18 @@ __global__ void flatten_ycsb_updates_kernel(
 	SUBStream_Txn_Aux *txn_aux,
 	uint32_t *out_keys,
 	SUBStream_ycsb_update_tuple *out_vals) {
+	// 每个线程处理一个 Request (Batch * 10 Requests)
+	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+	if (idx >= batch_size) return;
+
+	uint32_t txn_idx = idx / YCSB_REQ_PER_TXN;
+	uint32_t req_idx = idx % YCSB_REQ_PER_TXN;
+
+	YCSB_Request req = ycsb_query[txn_idx].requests[req_idx];
+	auto txn_id = ycsb_query[txn_idx].txn_id;
+
+	out_keys[idx] = req.key;
+	out_vals[idx].txn_id = txn_id;
 }
 
 __global__ void SUBStream_execute_ycsb_kernel(

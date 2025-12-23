@@ -99,25 +99,17 @@ struct alignas(16) SUBStream_stock_update_tuple {
 };
 
 struct alignas(16) SUBStream_ycsb_update_tuple {
-	uint32_t s_qty;
+	uint32_t txn_id;
 
 	// 构造函数
 	__host__ __device__
-	SUBStream_ycsb_update_tuple() : s_qty(0) {
+	SUBStream_ycsb_update_tuple() : txn_id(0) {
 	}
 
 	// 构造函数 - 便于初始化
 	__host__ __device__
 	SUBStream_ycsb_update_tuple(uint32_t q)
-		: s_qty(q){
-	}
-
-	// 用于 CUB Reduce 的加法重载
-	__host__ __device__ __forceinline__
-	SUBStream_ycsb_update_tuple operator+(const SUBStream_ycsb_update_tuple &other) const {
-		SUBStream_ycsb_update_tuple sum;
-		sum.s_qty = s_qty + other.s_qty;
-		return sum;
+		: txn_id(q) {
 	}
 };
 

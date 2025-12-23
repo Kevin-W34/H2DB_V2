@@ -37,8 +37,13 @@ inline void print_config(const WorkloadConfig &config) {
 	// 使用 setw 对齐输出，使日志更易读
 	const int width = 25;
 	std::cout << std::left << std::setw(width) << "Concurrency Control:" << config.selected_cc << std::endl;
-	std::cout << std::left << std::setw(width) << "Scale Factor:" << config.scale_factor << " (Warehouses)" <<
-			std::endl;
+	if (config.benchmark == TPCC) {
+		std::cout << std::left << std::setw(width) << "Scale Factor:" << config.scale_factor << " (Warehouses)" <<
+				std::endl;
+	} else if (config.benchmark == YCSB) {
+		std::cout << std::left << std::setw(width) << "Scale Factor:" << config.scale_factor << " (SF)" <<
+				std::endl;
+	}
 	std::cout << std::left << std::setw(width) << "Benchmark:" << config.benchmark << std::endl;
 	std::cout << std::left << std::setw(width) << "Worker Threads:" << config.num_threads << std::endl;
 	std::cout << std::left << std::setw(width) << "Transaction distribution:" << config.txn_dist << std::endl;
