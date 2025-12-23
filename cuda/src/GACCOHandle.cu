@@ -1359,11 +1359,11 @@ __global__ void exec_ycsb_kernel(
 					// 1. 进入临界区，增加 Offset
 					atomicAdd(&tbl_ycsb_auxiliary->offset[key], 1);
 
-					// 2. 执行实际的读写操作 (模拟)
+					// // 2. 执行实际的读写操作 (模拟)
 					if (op == YCSB_OP::READ) {
-						volatile auto val = tbl_ycsb[key].Y_FIELD0[0];
+						// volatile auto val = tbl_ycsb[key].Y_FIELD0[0];
 					} else if (op == YCSB_OP::UPDATE) {
-						tbl_ycsb[key].Y_FIELD0[0] = 'a';
+						// tbl_ycsb[key].Y_FIELD0[0] = 'a';
 					}
 
 					volatile auto next_offset = tbl_ycsb_auxiliary->offset[key];
