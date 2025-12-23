@@ -1296,3 +1296,34 @@ __global__ void execute_stock_kernel(
 		}
 	}
 }
+
+__global__ void mark_ycsb_kernel(
+	uint32_t batch_size,
+	YCSB_query *query,
+	EPIC_ycsb_result *ycsb_results,
+	EPIC_Txn_Aux *txn_aux,
+	uint32_t *out_keys,
+	uint32_t *out_flags,
+	EPIC_ycsb_version *out_vals) {
+}
+
+__global__ void generate_ycsb_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_ycsb_version *sorted_vals,
+	EPIC_Access_Plan *out_plan) {
+}
+
+__global__ void execute_ycsb_kernel(
+	uint32_t batch_size,
+	YCSB_query *query,
+	EPIC_ycsb_result *ycsb_results,
+	EPIC_ycsb_version *sorted_vals,
+	volatile EPIC_ycsb_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	YCSB_Table *tbl_ycsb) {
+}
