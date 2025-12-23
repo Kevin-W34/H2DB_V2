@@ -17,21 +17,21 @@ void print_help() {
 			<< "  --batch-size <int>      Set GPU batch size (default: 1024)" << std::endl
 			<< "  --txn-rate <float>      Set transaction rate (default: 0.5)" << std::endl
 			<< "  --txn-dist <float>      Set distribution of transactions (default: 0.5)" << std::endl
-			<< "  --read-ratio <float>      Set read reatio (default: 0.5)" << std::endl
+			<< "  --read-ratio <float>    Set read reatio (default: 0.5)" << std::endl
 			<< "  --help                  Show this help message" << std::endl;
 }
 
 WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
-	config.selected_cc = LTPG;
+	config.selected_cc = SUBSTREAM;
 	config.scale_factor = 1;
 	config.num_threads = 10;
 	config.duration_seconds = 10;
 	config.benchmark = YCSB;
 	config.use_gpu = true;
 	config.batch_size = 1024;
-	config.txn_rate = 0.5;
+	config.txn_rate = 0.1;
 	config.txn_dist = 0.9;
 	config.read_ratio = 0.5;
 	config.gpu_device_cnt = 1;

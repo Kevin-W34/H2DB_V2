@@ -230,7 +230,7 @@ protected:
 				req.op = YCSB_OP::UPDATE;
 			}
 		}
-		unique_keys.clear();
+		query.txn_id = txn_id_++;
 
 		unique_keys.clear();
 		queries_.push_back(query);
