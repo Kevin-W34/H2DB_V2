@@ -28,7 +28,6 @@ struct alignas(16) EPIC_neworder_result {
 	uint64_t s_quantity[MAX_OL_CNT];
 	uint64_t s_ytd[MAX_OL_CNT];
 	uint64_t s_remote_cnt[MAX_OL_CNT];
-	uint32_t raw, war, waw;
 };
 
 struct alignas(16) EPIC_payment_result {
@@ -38,7 +37,9 @@ struct alignas(16) EPIC_payment_result {
 	double c_ytd_payment;
 	uint32_t c_id;
 	uint32_t history_id;
-	uint32_t raw, war, waw;
+};
+
+struct alignas(16) EPIC_ycsb_result {
 };
 
 struct alignas(16) EPIC_Result {
@@ -112,6 +113,16 @@ struct alignas(16) EPIC_stock_scratchpad {
 	volatile bool readyFlag;
 };
 
+struct alignas(16) EPIC_ycsb_version {
+	EPIC_OP op;
+	uint32_t txn_id;
+	uint32_t query_offset;
+};
+
+struct alignas(16) EPIC_ycsb_scratchpad {
+	volatile bool readyFlag;
+};
+
 class EPICHandle {
 public:
 	EPICHandle(const WorkloadConfig &config);
@@ -119,6 +130,8 @@ public:
 	~EPICHandle();
 
 	void import_tpcc(void *export_queries, TPCC_OP type);
+
+	void import_ycsb(void *export_queries);
 
 	void print_stats();
 
@@ -143,6 +156,7 @@ private:
 	cudaStream_t district_stream_;
 	cudaStream_t customer_stream_;
 	cudaStream_t stock_stream_;
+	cudaStream_t ycsb_stream_;
 
 
 	uint32_t batch_size_{0};
@@ -158,6 +172,7 @@ private:
 	size_t tbl_orderline_size_{0};
 	size_t tbl_stock_size_{0};
 	size_t tbl_item_size_{0};
+	size_t tbl_ycsb_size_{0};
 
 	uint32_t batch_cnt_{0};
 	uint32_t commit_cnt_{0};
@@ -238,9 +253,30 @@ private:
 	void *stock_scan_temp_storage_{nullptr};
 	size_t stock_scan_temp_storage_bytes_ = 0;
 
+
+	YCSB_query *ycsb_query_d_{nullptr};
+	EPIC_ycsb_result *ycsb_results_d_{nullptr};
+	YCSB_query *ycsb_query_h_{nullptr};
+	EPIC_ycsb_result *ycsb_results_h_{nullptr};
+	uint32_t *ycsb_flag_d_{nullptr};
+	uint32_t *ycsb_writes_before_d_{nullptr};
+	uint32_t *ycsb_writes_glb_offset_d_{nullptr};
+	uint32_t *ycsb_keys_d_{nullptr};
+	uint32_t *ycsb_keys_d_sorted_{nullptr};
+	EPIC_ycsb_version *ycsb_versions_d_{nullptr};
+	EPIC_ycsb_version *ycsb_versions_d_sorted_{nullptr};
+	EPIC_ycsb_scratchpad *ycsb_scratchpad_d_{nullptr};
+	EPIC_Access_Plan *ycsb_access_plan_d_{nullptr};
+	void *ycsb_sort_temp_storage_{nullptr};
+	size_t ycsb_sort_temp_storage_bytes_ = 0;
+	void *ycsb_scan_temp_storage_{nullptr};
+	size_t ycsb_scan_temp_storage_bytes_ = 0;
+
 	void clear_auxiliary_struct();
 
-	void prepare_kernel();
+	void prepare_tpcc_kernel();
+
+	void prepare_ycsb_kernel();
 };
 
 __global__ void mark_neworder_warehouse_kernel(
@@ -418,4 +454,32 @@ __global__ void execute_stock_kernel(
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	STOCK_Table *tbl_stock);
+
+__global__ void mark_ycsb_kernel(
+	uint32_t batch_size,
+	YCSB_query *query,
+	EPIC_ycsb_result *ycsb_results,
+	EPIC_Txn_Aux *txn_aux,
+	uint32_t *out_keys,
+	uint32_t *out_flags,
+	EPIC_ycsb_version *out_vals);
+
+__global__ void generate_ycsb_plan_kernel(
+	uint32_t num_items,
+	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
+	uint32_t *writes_before, // ExclusiveSum 的结果
+	uint32_t *glb_offsets,
+	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
+	EPIC_ycsb_version *sorted_vals,
+	EPIC_Access_Plan *out_plan);
+
+__global__ void execute_ycsb_kernel(
+	uint32_t batch_size,
+	YCSB_query *query,
+	EPIC_ycsb_result *ycsb_results,
+	EPIC_ycsb_version *sorted_vals,
+	volatile EPIC_ycsb_scratchpad *scratchpad,
+	EPIC_Access_Plan *out_plan,
+	uint32_t *sorted_keys,
+	YCSB_Table *tbl_ycsb);
 #endif //EPICHANDLE_CUH
