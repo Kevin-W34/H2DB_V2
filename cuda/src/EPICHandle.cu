@@ -455,7 +455,7 @@ void EPICHandle::run(void *gpu_db_handle) {
 			ycsb_keys_d_, ycsb_flag_d_, ycsb_versions_d_);
 		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 
-		prepare_tpcc_kernel();
+		prepare_ycsb_kernel();
 
 		// execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
 		// 	batch_size_* YCSB_REQ_PER_TXN,
