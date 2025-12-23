@@ -464,8 +464,7 @@ void EPICHandle::run(void *gpu_db_handle) {
 			ycsb_versions_d_sorted_, ycsb_scratchpad_d_,
 			ycsb_access_plan_d_, ycsb_keys_d_sorted_, ycsb_db->get_ycsb());
 
-
-		CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	} else {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
@@ -475,11 +474,18 @@ void EPICHandle::run(void *gpu_db_handle) {
 }
 
 void EPICHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
-	// std::cout << "[EPICHandle] commit cnt:" << commit_cnt_ << ", abort cnt:" << abort_cnt_ << std::endl;
-	commit_cnt = neworder_size_ + payment_size_;
-	abort_cnt = 0;
-	total_commit_cnt_ += commit_cnt;
-	total_abort_cnt_ += abort_cnt;
+	if (config_.benchmark == TPCC){
+		commit_cnt = neworder_size_ + payment_size_;
+		abort_cnt = 0;
+		total_commit_cnt_ += commit_cnt;
+		total_abort_cnt_ += abort_cnt;
+	}else if (config_.benchmark == YCSB) {
+		commit_cnt = batch_size_;
+		abort_cnt = 0;
+		total_commit_cnt_ += commit_cnt;
+		total_abort_cnt_ += abort_cnt;
+	}else {
+	}
 }
 
 void EPICHandle::clear_auxiliary_struct() {

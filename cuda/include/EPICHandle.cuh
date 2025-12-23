@@ -40,6 +40,17 @@ struct alignas(16) EPIC_payment_result {
 };
 
 struct alignas(16) EPIC_ycsb_result {
+	uint64_t txn_id;
+	char res0[YCSB_FIELD_SIZE];
+	char res1[YCSB_FIELD_SIZE];
+	char res2[YCSB_FIELD_SIZE];
+	char res3[YCSB_FIELD_SIZE];
+	char res4[YCSB_FIELD_SIZE];
+	char res5[YCSB_FIELD_SIZE];
+	char res6[YCSB_FIELD_SIZE];
+	char res7[YCSB_FIELD_SIZE];
+	char res8[YCSB_FIELD_SIZE];
+	char res9[YCSB_FIELD_SIZE];
 };
 
 struct alignas(16) EPIC_Result {
@@ -120,6 +131,7 @@ struct alignas(16) EPIC_ycsb_version {
 };
 
 struct alignas(16) EPIC_ycsb_scratchpad {
+	YCSB_Table row;
 	volatile bool readyFlag;
 };
 
