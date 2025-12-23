@@ -131,7 +131,7 @@ struct alignas(16) EPIC_ycsb_version {
 };
 
 struct alignas(16) EPIC_ycsb_scratchpad {
-	YCSB_Table row;
+	uint32_t key;
 	volatile bool readyFlag;
 };
 

@@ -474,17 +474,17 @@ void EPICHandle::run(void *gpu_db_handle) {
 }
 
 void EPICHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
-	if (config_.benchmark == TPCC){
+	if (config_.benchmark == TPCC) {
 		commit_cnt = neworder_size_ + payment_size_;
 		abort_cnt = 0;
 		total_commit_cnt_ += commit_cnt;
 		total_abort_cnt_ += abort_cnt;
-	}else if (config_.benchmark == YCSB) {
+	} else if (config_.benchmark == YCSB) {
 		commit_cnt = batch_size_;
 		abort_cnt = 0;
 		total_commit_cnt_ += commit_cnt;
 		total_abort_cnt_ += abort_cnt;
-	}else {
+	} else {
 	}
 }
 
@@ -1311,6 +1311,33 @@ __global__ void mark_ycsb_kernel(
 	uint32_t *out_keys,
 	uint32_t *out_flags,
 	EPIC_ycsb_version *out_vals) {
+	// 计算全局线程索引，每个线程处理一个请求
+	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+	uint32_t total_requests = batch_size * YCSB_REQ_PER_TXN;
+
+	if (idx >= total_requests) return;
+
+	// 计算所属的 txn_id 和请求在 txn 内的偏移 req_idx
+	uint32_t txn_id = idx / YCSB_REQ_PER_TXN;
+	uint32_t req_idx = idx % YCSB_REQ_PER_TXN;
+
+	// 获取对应的请求信息 (假设结构体成员名为 requests)
+	// 根据具体 YCSB_query 定义，这里可能需要调整访问方式
+	auto request_key = query[txn_id].requests[req_idx].key;
+	auto request_op = query[txn_id].requests[req_idx].op; // 假设有 op 字段
+
+	// 设置 Key 用于后续排序
+	out_keys[idx] = request_key;
+
+	// 设置 Flag: WRITE=1, READ=0
+	// 假设 request_op 为枚举或 bool，需转换为 EPIC_OP
+	bool is_write = (request_op == YCSB_OP::UPDATE); // 需要根据实际定义调整 YCSB_WRITE
+	out_flags[idx] = is_write ? 1 : 0;
+
+	// 设置 Version 信息，用于后续携带 txn_id 和 idx
+	out_vals[idx].op = is_write ? WRITE : READ;
+	out_vals[idx].txn_id = txn_id;
+	out_vals[idx].query_offset = idx; // 这里使用全局 idx 作为 query_offset，或者 txn 内的 req_idx，取决于执行逻辑
 }
 
 __global__ void generate_ycsb_plan_kernel(
@@ -1321,6 +1348,33 @@ __global__ void generate_ycsb_plan_kernel(
 	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
 	EPIC_ycsb_version *sorted_vals,
 	EPIC_Access_Plan *out_plan) {
+	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+	if (idx >= num_items) return;
+
+	// 读取扫描阶段计算出的依赖信息
+	auto is_write = sorted_flags[idx];
+	auto local_offset = writes_before[idx];
+	auto glb_offset = glb_offsets[idx];
+
+	// 获取排序前的 txn_id，将计划写回对应的位置
+	auto txn_id = sorted_vals[idx].txn_id;
+	auto query_offset = sorted_vals[idx].query_offset; // 注意：这通常是扁平化的 offset
+
+	uint32_t plan_idx = query_offset; // 使用扁平化的索引
+
+	out_plan[plan_idx].txn_id = txn_id;
+	out_plan[plan_idx].query_offset = query_offset;
+	out_plan[plan_idx].key = sorted_keys[idx];
+	out_plan[plan_idx].is_write = is_write;
+
+	// 核心逻辑：确定版本索引
+	// is_read_initial: 如果在此之前没有 Write 操作 (local_offset == 0)，则读取初始数据库状态
+	out_plan[plan_idx].is_read_initial = (local_offset == 0);
+
+	// version_index:
+	// 如果是 Write: 写入到全局版本池的 glb_offset 位置
+	// 如果是 Read 且不是 Initial: 读取前一个 Write 的版本 (glb_offset - 1)
+	out_plan[plan_idx].version_index = is_write ? glb_offset : ((local_offset > 0) ? glb_offset - 1 : 0xFFFFFFFF);
 }
 
 __global__ void execute_ycsb_kernel(
@@ -1332,4 +1386,59 @@ __global__ void execute_ycsb_kernel(
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	YCSB_Table *tbl_ycsb) {
+	// 注意：Execute Kernel 是按 **排序后** 的顺序启动线程的
+	// 这样相邻线程处理相同的 Key，属于同一个 Cooperative Group
+	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+	uint32_t total_requests = batch_size * YCSB_REQ_PER_TXN;
+
+	if (idx >= total_requests) return;
+
+	// 使用 Coalesced Group 来同步处理相同 Key 的线程
+	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+
+	EPIC_Access_Plan plan = out_plan[idx];
+
+	uint32_t key = plan.key;
+	uint32_t ver_idx = plan.version_index;
+	bool is_write = plan.is_write;
+	bool is_read_initial = plan.is_read_initial;
+	uint32_t txn_id = plan.txn_id;
+
+	uint32_t local_row_key; // 寄存器/栈上的临时行数据
+
+	// --- 阶段 1: 初始读取 ---
+	if (is_read_initial) {
+		local_row_key = tbl_ycsb[key].Y_KEY;
+
+		if (is_write) {
+			scratchpad[ver_idx].key = local_row_key;
+			__threadfence(); // 确保数据写入可见
+			scratchpad[ver_idx].readyFlag = true;
+		}
+	}
+
+	// --- 阶段 2: 依赖等待与读取 ---
+	if (!is_read_initial) {
+		bool done = false;
+		while (!done) {
+			uint32_t dependency_idx = is_write ? (ver_idx - 1) : ver_idx;
+
+			if (scratchpad[dependency_idx].readyFlag) {
+				// 读取依赖版本
+				local_row_key = scratchpad[dependency_idx].key;
+
+				if (is_write) {
+					scratchpad[ver_idx].key = local_row_key;
+					__threadfence();
+					scratchpad[ver_idx].readyFlag = true;
+				}
+				done = true;
+			}
+			// 可以在这里加少量 __nanosleep 或对应的退避策略
+		}
+	}
+
+	// --- 阶段 3: 结果回填 (如果是 Read) ---
+	if (!is_write) {
+	}
 }
