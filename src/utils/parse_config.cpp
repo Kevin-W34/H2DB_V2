@@ -31,7 +31,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	config.benchmark = YCSB;
 	config.use_gpu = true;
 	config.batch_size = 1024;
-	config.txn_rate = 0.1;
+	config.txn_rate = 0.5;
 	config.txn_dist = 0.9;
 	config.read_ratio = 0.5;
 	config.gpu_device_cnt = 1;

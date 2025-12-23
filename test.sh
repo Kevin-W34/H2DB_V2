@@ -1,57 +1,101 @@
 #!/bin/bash
 
 # ==========================================
-# 配置区域
+# 配置区域 & 全局参数
 # ==========================================
 
-# 获取当前时间戳作为文件名后缀
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 OUTPUT_DIR="results"
-OUTPUT_FILE="${OUTPUT_DIR}/benchmark_${TIMESTAMP}.txt"
-EXECUTABLE="./cmake-build-release/H2DB" # 请确保路径正确
+OUTPUT_FILE="${OUTPUT_DIR}/h2db_${TIMESTAMP}.txt"
+EXECUTABLE="./cmake-build-release/H2DB"
 
-# 确保输出目录存在
 mkdir -p $OUTPUT_DIR
 
-# 检查可执行文件
 if [ ! -f "$EXECUTABLE" ]; then
     echo "Error: Executable $EXECUTABLE not found!"
-    echo "Please build the project first (e.g., cmake -DCMAKE_BUILD_TYPE=Release .. && make)."
     exit 1
 fi
 
-# 基础参数设置 (根据 parse_config.cpp 的默认值调整)
-DEFAULT_DURATION=10
-DEFAULT_SF=4
-DEFAULT_THREADS=12 # 设置一个合理的默认线程数用于非扩展性测试
+# ------------------------------------------
+# 协议定义
+# ------------------------------------------
+# CPU Baseline (GPU=0)
+CPU_BASELINE_IDS=(0 5)
+CPU_BASELINE_NAMES=("SILO" "NO_WAIT")
+
+# GPU Targets (GPU=1) - 重点测试对象
+GPU_TARGET_IDS=(7 8 9 11)
+GPU_TARGET_NAMES=("LTPG" "GACCO" "EPIC" "SUBSTREAM")
+
+# ------------------------------------------
+# 默认运行参数
+# ------------------------------------------
+DURATION=10
+MAX_THREADS=12        # 硬件限制最大线程数
+
+# Benchmark 类型定义
+BENCH_TPCC=0
+BENCH_YCSB=1
+
+# Scale Factor 定义
+# YCSB: SF=4 -> 4,000,000 rows
+SF_YCSB=4
+# TPCC: SF=10 -> 10 Warehouses (GPU通常需要更多数据来掩盖延迟，可根据显存调整)
+SF_TPCC=10
+
+# GPU 默认配置
+DEFAULT_BATCH=1024    # 2的幂次方
+DEFAULT_GPU_THREADS=12 # 跑满 CPU 核心
 
 echo "============================================" | tee $OUTPUT_FILE
-echo "Starting H2DB Benchmark Suite" | tee -a $OUTPUT_FILE
-echo "Target Executable: $EXECUTABLE" | tee -a $OUTPUT_FILE
-echo "Output File: $OUTPUT_FILE" | tee -a $OUTPUT_FILE
+echo "H2DB Benchmark Suite (Integrated Parameters)" | tee -a $OUTPUT_FILE
+echo "Targets: ${GPU_TARGET_NAMES[*]}" | tee -a $OUTPUT_FILE
+echo "Max Threads: $MAX_THREADS" | tee -a $OUTPUT_FILE
 echo "============================================" | tee -a $OUTPUT_FILE
 echo "" >> $OUTPUT_FILE
 
 # ==========================================
-# 实验 1: 并发控制 (CC) 策略对比
+# 实验 1: YCSB 基准概览 (Baseline Comparison)
+# ------------------------------------------
+# 目的: 在标准 YCSB 负载下对比 CPU 和 GPU 协议
+# 参数: YCSB (1), Read50%, Skew0.9
 # ==========================================
-# 假设 cc=0 是默认, cc=1, cc=2... 代表不同的算法(Silo, NOWAIT等)
-# 你需要根据 cc_factory.h 里的 enum 确认具体数字对应的算法
-CC_LIST=(0 1 2)
+echo ">>> [Experiment 1] YCSB Baseline (CPU vs GPU)" | tee -a $OUTPUT_FILE
 
-echo ">>> [Experiment 1] Concurrency Control Methods Comparison" | tee -a $OUTPUT_FILE
-echo "Fixed: Threads=$DEFAULT_THREADS, GPU=Off, ReadRatio=0.5" | tee -a $OUTPUT_FILE
+# 1.1 CPU Baseline
+echo "--- Part A: CPU Baselines (YCSB) ---" | tee -a $OUTPUT_FILE
+for i in "${!CPU_BASELINE_IDS[@]}"; do
+    cc=${CPU_BASELINE_IDS[$i]}
+    name=${CPU_BASELINE_NAMES[$i]}
 
-for cc in "${CC_LIST[@]}"; do
-    echo "------------------------------------------------" | tee -a $OUTPUT_FILE
-    echo "Running: CC_Method=$cc" | tee -a $OUTPUT_FILE
-
+    echo "Running: $name (CPU), Threads=$MAX_THREADS" | tee -a $OUTPUT_FILE
     $EXECUTABLE \
+        --benchmark $BENCH_YCSB \
         --cc $cc \
-        --threads $DEFAULT_THREADS \
-        --scale-factor $DEFAULT_SF \
-        --duration $DEFAULT_DURATION \
+        --threads $MAX_THREADS \
+        --scale-factor $SF_YCSB \
+        --duration $DURATION \
         --use-gpu 0 \
+        --read-ratio 0.5 \
+        --txn-dist 0.9 \
+        >> $OUTPUT_FILE 2>&1
+done
+
+# 1.2 GPU Targets Baseline
+echo "--- Part B: GPU Targets (YCSB) ---" | tee -a $OUTPUT_FILE
+for i in "${!GPU_TARGET_IDS[@]}"; do
+    cc=${GPU_TARGET_IDS[$i]}
+    name=${GPU_TARGET_NAMES[$i]}
+
+    echo "Running: $name (GPU), Threads=$DEFAULT_GPU_THREADS, Batch=$DEFAULT_BATCH" | tee -a $OUTPUT_FILE
+    $EXECUTABLE \
+        --benchmark $BENCH_YCSB \
+        --cc $cc \
+        --threads $DEFAULT_GPU_THREADS \
+        --scale-factor $SF_YCSB \
+        --duration $DURATION \
+        --use-gpu 1 \
+        --batch-size $DEFAULT_BATCH \
         --read-ratio 0.5 \
         --txn-dist 0.9 \
         >> $OUTPUT_FILE 2>&1
@@ -61,110 +105,162 @@ echo "" >> $OUTPUT_FILE
 
 
 # ==========================================
-# 实验 2: CPU 扩展性 (线程数)
+# 实验 2: 线程扩展性 (Thread Scaling)
+# ------------------------------------------
+# 目的: 在 1 到 MAX(12) 线程范围内，观察吞吐量变化
 # ==========================================
-# 固定使用一种 CC (例如 0) 和关闭 GPU
-THREADS_LIST=(1 4 8 16 24 32)
-TARGET_CC=0
+THREAD_SCALING=(1 4 8 12)
 
-echo ">>> [Experiment 2] CPU Scalability" | tee -a $OUTPUT_FILE
-echo "Fixed: CC=$TARGET_CC, GPU=Off" | tee -a $OUTPUT_FILE
+echo ">>> [Experiment 2] Thread Scaling (YCSB, Max 12)" | tee -a $OUTPUT_FILE
 
-for threads in "${THREADS_LIST[@]}"; do
-    echo "------------------------------------------------" | tee -a $OUTPUT_FILE
-    echo "Running: Threads=$threads" | tee -a $OUTPUT_FILE
+for i in "${!GPU_TARGET_IDS[@]}"; do
+    cc=${GPU_TARGET_IDS[$i]}
+    name=${GPU_TARGET_NAMES[$i]}
 
-    $EXECUTABLE \
-        --cc $TARGET_CC \
-        --threads $threads \
-        --scale-factor $DEFAULT_SF \
-        --duration $DEFAULT_DURATION \
-        --use-gpu 0 \
-        >> $OUTPUT_FILE 2>&1
+    echo "=== Testing Protocol: $name ===" | tee -a $OUTPUT_FILE
+
+    for threads in "${THREAD_SCALING[@]}"; do
+        echo "Running: $name, Threads=$threads" | tee -a $OUTPUT_FILE
+        $EXECUTABLE \
+            --benchmark $BENCH_YCSB \
+            --cc $cc \
+            --threads $threads \
+            --scale-factor $SF_YCSB \
+            --duration $DURATION \
+            --use-gpu 1 \
+            --batch-size $DEFAULT_BATCH \
+            --read-ratio 0.5 \
+            --txn-dist 0.9 \
+            >> $OUTPUT_FILE 2>&1
+    done
 done
 echo "Experiment 2 Finished." | tee -a $OUTPUT_FILE
 echo "" >> $OUTPUT_FILE
 
 
 # ==========================================
-# 实验 3: GPU 加速与 Batch Size 影响
+# 实验 3: Batch Size 敏感度 (Powers of 2)
+# ------------------------------------------
+# 目的: 测试 GPU 批处理效率，寻找 Sweet Spot
 # ==========================================
-# 对比 GPU 开启后的性能，并改变 batch-size
-BATCH_SIZES=(512 1024 2048 4096)
-GPU_THREADS=24 # GPU 模式下通常需要较高的线程负载来打满 Pipeline
+BATCH_SIZES=(512 1024 2048 4096 8192)
 
-echo ">>> [Experiment 3] GPU & Batch Size Impact" | tee -a $OUTPUT_FILE
-echo "Fixed: Threads=$GPU_THREADS, CC=$TARGET_CC" | tee -a $OUTPUT_FILE
+echo ">>> [Experiment 3] Batch Size Sensitivity" | tee -a $OUTPUT_FILE
 
-# 3.1 基准：GPU 关闭 (作为对比)
-echo "--- Baseline (GPU Off) ---" | tee -a $OUTPUT_FILE
-$EXECUTABLE \
-    --cc $TARGET_CC \
-    --threads $GPU_THREADS \
-    --scale-factor $DEFAULT_SF \
-    --duration $DEFAULT_DURATION \
-    --use-gpu 0 \
-    >> $OUTPUT_FILE 2>&1
+for i in "${!GPU_TARGET_IDS[@]}"; do
+    cc=${GPU_TARGET_IDS[$i]}
+    name=${GPU_TARGET_NAMES[$i]}
 
-# 3.2 测试：GPU 开启 + 不同 Batch Size
-for batch in "${BATCH_SIZES[@]}"; do
-    echo "------------------------------------------------" | tee -a $OUTPUT_FILE
-    echo "Running: GPU=On, BatchSize=$batch" | tee -a $OUTPUT_FILE
+    echo "=== Testing Protocol: $name ===" | tee -a $OUTPUT_FILE
 
-    $EXECUTABLE \
-        --cc $TARGET_CC \
-        --threads $GPU_THREADS \
-        --scale-factor $DEFAULT_SF \
-        --duration $DEFAULT_DURATION \
-        --use-gpu 1 \
-        --batch-size $batch \
-        >> $OUTPUT_FILE 2>&1
+    for batch in "${BATCH_SIZES[@]}"; do
+        echo "Running: $name, Batch=$batch" | tee -a $OUTPUT_FILE
+        $EXECUTABLE \
+            --benchmark $BENCH_YCSB \
+            --cc $cc \
+            --threads $DEFAULT_GPU_THREADS \
+            --scale-factor $SF_YCSB \
+            --duration $DURATION \
+            --use-gpu 1 \
+            --batch-size $batch \
+            --read-ratio 0.5 \
+            --txn-dist 0.9 \
+            >> $OUTPUT_FILE 2>&1
+    done
 done
 echo "Experiment 3 Finished." | tee -a $OUTPUT_FILE
 echo "" >> $OUTPUT_FILE
 
 
 # ==========================================
-# 实验 4: YCSB 工作负载敏感度 (读写比与倾斜度)
+# 实验 4: YCSB 工作负载特性 (Deep Dive)
+# ------------------------------------------
+# 4.1: Read Ratio (读写比)
+# 4.2: Txn Dist (Zipfian Skew, 数据倾斜)
 # ==========================================
-# 这里的参数主要影响 YCSB 测试部分
-READ_RATIOS=(0.1 0.5 0.9 1.0) # 写密集 -> 读密集
-TXN_DISTS=(0.0 0.6 0.9 0.99)  # 均匀分布 -> 高度倾斜(冲突高)
+echo ">>> [Experiment 4] YCSB Workload Sensitivity" | tee -a $OUTPUT_FILE
 
-echo ">>> [Experiment 4] Workload Sensitivity (YCSB Focus)" | tee -a $OUTPUT_FILE
-echo "Fixed: Threads=$DEFAULT_THREADS, GPU=Off" | tee -a $OUTPUT_FILE
+READ_RATIOS=(0.0 0.5 0.9 1.0) # 0=全写, 1=全读
+TXN_DISTS=(0.0 0.6 0.9 0.99)  # 0=Uniform, 0.99=High Contention
 
-# 4.1 测试读写比例的影响
-echo "--- Varying Read Ratio (Fix Dist=0.9) ---" | tee -a $OUTPUT_FILE
-for rr in "${READ_RATIOS[@]}"; do
-    echo "Running: ReadRatio=$rr" | tee -a $OUTPUT_FILE
-    $EXECUTABLE \
-        --threads $DEFAULT_THREADS \
-        --duration $DEFAULT_DURATION \
-        --read-ratio $rr \
-        --txn-dist 0.9 \
-        --use-gpu 0 \
-        >> $OUTPUT_FILE 2>&1
+for i in "${!GPU_TARGET_IDS[@]}"; do
+    cc=${GPU_TARGET_IDS[$i]}
+    name=${GPU_TARGET_NAMES[$i]}
+
+    echo "=== Deep Dive: $name ===" | tee -a $OUTPUT_FILE
+
+    # 4.1 读写比例
+    echo "--- 4.1 Varying Read Ratio (Fix Skew=0.9) ---" | tee -a $OUTPUT_FILE
+    for rr in "${READ_RATIOS[@]}"; do
+        echo "Running: $name, ReadRatio=$rr" | tee -a $OUTPUT_FILE
+        $EXECUTABLE \
+            --benchmark $BENCH_YCSB \
+            --cc $cc \
+            --threads $DEFAULT_GPU_THREADS \
+            --scale-factor $SF_YCSB \
+            --duration $DURATION \
+            --use-gpu 1 \
+            --batch-size $DEFAULT_BATCH \
+            --read-ratio $rr \
+            --txn-dist 0.9 \
+            >> $OUTPUT_FILE 2>&1
+    done
+
+    # 4.2 数据倾斜 (Zipfian)
+    echo "--- 4.2 Varying Skew/TxnDist (Fix ReadRatio=0.5) ---" | tee -a $OUTPUT_FILE
+    for dist in "${TXN_DISTS[@]}"; do
+        echo "Running: $name, TxnDist/Zipf=$dist" | tee -a $OUTPUT_FILE
+        $EXECUTABLE \
+            --benchmark $BENCH_YCSB \
+            --cc $cc \
+            --threads $DEFAULT_GPU_THREADS \
+            --scale-factor $SF_YCSB \
+            --duration $DURATION \
+            --use-gpu 1 \
+            --batch-size $DEFAULT_BATCH \
+            --read-ratio 0.5 \
+            --txn-dist $dist \
+            >> $OUTPUT_FILE 2>&1
+    done
+    echo "" >> $OUTPUT_FILE
 done
-
-# 4.2 测试数据倾斜度的影响 (固定读写比 0.5)
-echo "--- Varying Data Skew (Fix ReadRatio=0.5) ---" | tee -a $OUTPUT_FILE
-for dist in "${TXN_DISTS[@]}"; do
-    echo "Running: TxnDist=$dist (Zipfian skew)" | tee -a $OUTPUT_FILE
-    $EXECUTABLE \
-        --threads $DEFAULT_THREADS \
-        --duration $DEFAULT_DURATION \
-        --read-ratio 0.5 \
-        --txn-dist $dist \
-        --use-gpu 0 \
-        >> $OUTPUT_FILE 2>&1
-done
-
 echo "Experiment 4 Finished." | tee -a $OUTPUT_FILE
 echo "" >> $OUTPUT_FILE
 
-# 结束
+
+# ==========================================
+# 实验 5: TPC-C 性能测试 (New!)
+# ------------------------------------------
+# 目的: 测试 TPC-C 场景下的性能
+# 参数: --benchmark 0
+# 变量: --txn-rate (NewOrder 比例)
+# ==========================================
+echo ">>> [Experiment 5] TPC-C Performance (Varying NewOrder %)" | tee -a $OUTPUT_FILE
+
+# NewOrder 比例: 0.5(50%), 0.8(80%), 1.0(100% NewOrder)
+NEW_ORDER_RATES=(0.5 0.8 1.0)
+
+for i in "${!GPU_TARGET_IDS[@]}"; do
+    cc=${GPU_TARGET_IDS[$i]}
+    name=${GPU_TARGET_NAMES[$i]}
+
+    echo "=== TPC-C Protocol: $name ===" | tee -a $OUTPUT_FILE
+
+    for rate in "${NEW_ORDER_RATES[@]}"; do
+        echo "Running: $name, TPC-C, Warehouses=$SF_TPCC, NewOrderRate=$rate" | tee -a $OUTPUT_FILE
+        $EXECUTABLE \
+            --benchmark $BENCH_TPCC \
+            --cc $cc \
+            --threads $DEFAULT_GPU_THREADS \
+            --scale-factor $SF_TPCC \
+            --duration $DURATION \
+            --use-gpu 1 \
+            --batch-size $DEFAULT_BATCH \
+            --txn-rate $rate \
+            >> $OUTPUT_FILE 2>&1
+    done
+done
+
 echo "============================================" | tee -a $OUTPUT_FILE
-echo "All Benchmark Experiments Completed Successfully." | tee -a $OUTPUT_FILE
+echo "All Experiments Completed." | tee -a $OUTPUT_FILE
 echo "Results saved to: $OUTPUT_FILE" | tee -a $OUTPUT_FILE
-echo "============================================" | tee -a $OUTPUT_FILE
