@@ -1384,9 +1384,8 @@ __global__ void execute_ycsb_kernel(
 	// 注意：Execute Kernel 是按 **排序后** 的顺序启动线程的
 	// 这样相邻线程处理相同的 Key，属于同一个 Cooperative Group
 	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
-	uint32_t total_requests = batch_size * YCSB_REQ_PER_TXN;
 
-	if (idx >= total_requests) return;
+	if (idx >= batch_size) return;
 
 	// 使用 Coalesced Group 来同步处理相同 Key 的线程
 	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
