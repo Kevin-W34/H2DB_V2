@@ -147,8 +147,7 @@ void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
 			// static_cast<SUBStreamHandle *>(gpu_handle)->import_ycsb(export_queries);
 			std::cout << "Unsupported currently" << std::endl;
 		} else if (config.selected_cc == EPIC) {
-			// static_cast<EPICHandle *>(gpu_handle)->import_ycsb(export_queries);
-			std::cout << "Unsupported currently" << std::endl;
+			static_cast<EPICHandle *>(gpu_handle)->import_ycsb(export_queries);
 		} else if (config.selected_cc == THEO) {
 			static_cast<THEOHandle *>(gpu_handle)->import_ycsb(export_queries);
 		} else {
