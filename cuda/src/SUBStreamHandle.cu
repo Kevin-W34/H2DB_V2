@@ -782,4 +782,5 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	uint32_t *offsets,
 	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
 	YCSB_Table *ycsb_table) {
+
 }
