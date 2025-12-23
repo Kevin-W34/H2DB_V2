@@ -452,19 +452,19 @@ void EPICHandle::run(void *gpu_db_handle) {
 			batch_size_* YCSB_REQ_PER_TXN,
 			ycsb_query_d_,
 			ycsb_results_d_, txn_aux_d_,
-			warehouse_keys_d_, warehouse_flag_d_, ycsb_versions_d_);
+			ycsb_keys_d_, ycsb_flag_d_, ycsb_versions_d_);
 		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 
-		// prepare_tpcc_kernel();
-		//
-		// execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-		// 	batch_size_* YCSB_REQ_PER_TXN,
-		// 	ycsb_query_d_,
-		// 	ycsb_results_d_,
-		// 	ycsb_versions_d_sorted_, ycsb_scratchpad_d_,
-		// 	ycsb_access_plan_d_, ycsb_keys_d_sorted_, ycsb_db->get_ycsb());
-		//
-		// CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
+		prepare_tpcc_kernel();
+
+		execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+			batch_size_* YCSB_REQ_PER_TXN,
+			ycsb_query_d_,
+			ycsb_results_d_,
+			ycsb_versions_d_sorted_, ycsb_scratchpad_d_,
+			ycsb_access_plan_d_, ycsb_keys_d_sorted_, ycsb_db->get_ycsb());
+
+		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	} else {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
