@@ -448,23 +448,23 @@ void EPICHandle::run(void *gpu_db_handle) {
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
 
-		mark_ycsb_kernel<<<(batch_size_ + 255) / 256,256,0,ycsb_stream_>>>(
-			batch_size_,
+		mark_ycsb_kernel<<<(batch_size_* YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+			batch_size_* YCSB_REQ_PER_TXN,
 			ycsb_query_d_,
 			ycsb_results_d_, txn_aux_d_,
 			warehouse_keys_d_, warehouse_flag_d_, ycsb_versions_d_);
 		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 
-		prepare_tpcc_kernel();
-
-		execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-			batch_size_,
-			ycsb_query_d_,
-			ycsb_results_d_,
-			ycsb_versions_d_sorted_, ycsb_scratchpad_d_,
-			ycsb_access_plan_d_, ycsb_keys_d_sorted_, ycsb_db->get_ycsb());
-
-		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
+		// prepare_tpcc_kernel();
+		//
+		// execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+		// 	batch_size_* YCSB_REQ_PER_TXN,
+		// 	ycsb_query_d_,
+		// 	ycsb_results_d_,
+		// 	ycsb_versions_d_sorted_, ycsb_scratchpad_d_,
+		// 	ycsb_access_plan_d_, ycsb_keys_d_sorted_, ycsb_db->get_ycsb());
+		//
+		// CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	} else {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
@@ -1313,31 +1313,26 @@ __global__ void mark_ycsb_kernel(
 	EPIC_ycsb_version *out_vals) {
 	// 计算全局线程索引，每个线程处理一个请求
 	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
-	uint32_t total_requests = batch_size * YCSB_REQ_PER_TXN;
 
-	if (idx >= total_requests) return;
+	if (idx >= batch_size) return;
 
-	// 计算所属的 txn_id 和请求在 txn 内的偏移 req_idx
 	uint32_t txn_id = idx / YCSB_REQ_PER_TXN;
 	uint32_t req_idx = idx % YCSB_REQ_PER_TXN;
 
-	// 获取对应的请求信息 (假设结构体成员名为 requests)
 	// 根据具体 YCSB_query 定义，这里可能需要调整访问方式
 	auto request_key = query[txn_id].requests[req_idx].key;
-	auto request_op = query[txn_id].requests[req_idx].op; // 假设有 op 字段
+	auto request_op = query[txn_id].requests[req_idx].op;
 
 	// 设置 Key 用于后续排序
 	out_keys[idx] = request_key;
 
-	// 设置 Flag: WRITE=1, READ=0
-	// 假设 request_op 为枚举或 bool，需转换为 EPIC_OP
-	bool is_write = (request_op == YCSB_OP::UPDATE); // 需要根据实际定义调整 YCSB_WRITE
+	bool is_write = request_op == YCSB_OP::UPDATE;
 	out_flags[idx] = is_write ? 1 : 0;
 
 	// 设置 Version 信息，用于后续携带 txn_id 和 idx
 	out_vals[idx].op = is_write ? WRITE : READ;
 	out_vals[idx].txn_id = txn_id;
-	out_vals[idx].query_offset = idx; // 这里使用全局 idx 作为 query_offset，或者 txn 内的 req_idx，取决于执行逻辑
+	out_vals[idx].query_offset = idx;
 }
 
 __global__ void generate_ycsb_plan_kernel(
@@ -1374,7 +1369,7 @@ __global__ void generate_ycsb_plan_kernel(
 	// version_index:
 	// 如果是 Write: 写入到全局版本池的 glb_offset 位置
 	// 如果是 Read 且不是 Initial: 读取前一个 Write 的版本 (glb_offset - 1)
-	out_plan[plan_idx].version_index = is_write ? glb_offset : ((local_offset > 0) ? glb_offset - 1 : 0xFFFFFFFF);
+	out_plan[plan_idx].version_index = is_write ? glb_offset : local_offset > 0 ? glb_offset - 1 : 0xFFFFFFFF;
 }
 
 __global__ void execute_ycsb_kernel(
