@@ -9,7 +9,7 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 
-#define LTPG_POPULAR_RANGE 10
+#define LTPG_POPULAR_RANGE 0
 
 
 struct LTPG_Conflict_Marker {

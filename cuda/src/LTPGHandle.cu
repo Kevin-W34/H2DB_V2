@@ -348,6 +348,16 @@ void LTPGHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
 }
 
 void LTPGHandle::clear_auxiliary_struct() {
+	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
+		tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->neworder_id,0,
+		tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->history_id,0,
+		tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->orderline_id,0,
+		tbl_district_size_*sizeof(uint32_t),copy_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(txn_aux_d_,txn_aux_h_,
+		sizeof(LTPG_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
 	if (config_.benchmark == TPCC) {
 		CUDA_CHECK(cudaMemsetAsync(neworder_query_d_,0,
 			neworder_size_*sizeof(TPCC_Neworder_query),copy_stream_));
@@ -376,25 +386,13 @@ void LTPGHandle::clear_auxiliary_struct() {
 			tbl_item_size_*sizeof(LTPG_Conflict_Marker),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_marker_d_,0xff,
 			tbl_stock_size_*sizeof(LTPG_Conflict_Marker),copy_stream_));
-
-		CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->neworder_id,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->history_id,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->orderline_id,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaMemsetAsync(ycsb_results_d_,0,
 			batch_size_*sizeof(LTPG_ycsb_result),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_marker_d_,0,
+		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_marker_d_,0xff,
 			tbl_ycsb_size_*sizeof(LTPG_Conflict_Marker),copy_stream_));
 	} else {
 	}
-
-	CUDA_CHECK(cudaMemcpyAsync(txn_aux_d_,txn_aux_h_,
-		sizeof(LTPG_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
 }
 
 __global__ void LTPG_execute_kernel(
