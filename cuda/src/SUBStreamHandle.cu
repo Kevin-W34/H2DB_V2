@@ -782,5 +782,45 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	uint32_t *offsets,
 	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
 	YCSB_Table *ycsb_table) {
+	// 计算全局线程 ID
+	auto thID = blockIdx.x * blockDim.x + threadIdx.x;
+	auto warpGlobalID = thID >> 5;
+	auto laneID = threadIdx.x & 31;
+	// 边界检查：线程 ID 是否超过唯一键的数量
+	if (warpGlobalID << 5 >= *num_unique) return;
 
+	uint32_t row_id = 0;
+	uint32_t count = 0;
+	uint32_t offset_start = 0;
+
+	if ((warpGlobalID << 5) + laneID < *num_unique) {
+		row_id = unique_keys[(warpGlobalID << 5) + laneID];
+		count = counts[(warpGlobalID << 5) + laneID];
+		offset_start = offsets[(warpGlobalID << 5) + laneID];
+
+		if (count == 1 && row_id != 0xffffffff) {
+
+		}
+	}
+
+	cooperative_groups::thread_block_tile<32> warp =
+			cooperative_groups::tiled_partition<32>(cooperative_groups::this_thread_block());
+
+	auto res = warp.ballot(count > 1 && row_id != 0xffffffff);
+	while (res > 0) {
+		auto task_rank = __ffs(res) - 1;
+		auto cur_row_id = warp.shfl(row_id, task_rank);
+		auto cur_count = warp.shfl(count, task_rank);
+		auto cur_offset_start = warp.shfl(offset_start, task_rank);
+
+		for (int i = laneID; i < cur_count; i += 32) {
+
+		}
+
+		if (laneID == 0) {
+
+		}
+
+		res &= ~(1u << task_rank);
+	}
 }

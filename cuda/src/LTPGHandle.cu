@@ -328,6 +328,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 }
 
 void LTPGHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
+	CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 	if (config_.benchmark == TPCC) {
 		commit_cnt = commit_cnt_;
 		abort_cnt = abort_cnt_;
