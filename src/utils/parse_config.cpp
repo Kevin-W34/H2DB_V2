@@ -13,6 +13,7 @@ void print_help() {
 			<< std::endl
 			<< "  --threads <int>         Set number of worker threads (default: 4)" << std::endl
 			<< "  --duration <int>        Set benchmark duration in seconds (default: 10)" << std::endl
+			<< "  --benchmark <int>       Set benchmark TPCC: 0, YCSB, 1 (default: 0)" << std::endl
 			<< "  --use-gpu <0|1>         Enable GPU (default: 0)" << std::endl
 			<< "  --batch-size <int>      Set GPU batch size (default: 1024)" << std::endl
 			<< "  --txn-rate <float>      Set transaction rate (default: 0.5)" << std::endl

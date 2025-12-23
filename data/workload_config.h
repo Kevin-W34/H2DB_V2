@@ -58,7 +58,9 @@ inline void print_config(const WorkloadConfig &config) {
 		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.txn_rate * 100.0
 				<< "% (NewOrder)" << std::endl;
 	} else {
-		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.read_ratio * 100.0
+		std::cout << std::left << std::setw(width) << "Transaction Distribution:" << config.txn_dist * 100.0
+				<< "% (Read operation)" << std::endl;
+		std::cout << std::left << std::setw(width) << "Read Ratio:" << config.read_ratio * 100.0
 				<< "% (Read operation)" << std::endl;
 	}
 
