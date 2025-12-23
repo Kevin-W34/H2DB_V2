@@ -108,7 +108,7 @@ struct alignas(16) SUBStream_ycsb_update_tuple {
 
 	// 构造函数 - 便于初始化
 	__host__ __device__
-	SUBStream_ycsb_update_tuple(uint64_t q, uint64_t y, uint64_t o, uint64_t r)
+	SUBStream_ycsb_update_tuple(uint64_t q)
 		: s_qty(q){
 	}
 

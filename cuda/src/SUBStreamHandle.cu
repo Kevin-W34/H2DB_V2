@@ -120,7 +120,7 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMalloc(&ycsb_query_d_,batch_size_*sizeof(YCSB_query)));
 		CUDA_CHECK(cudaMalloc(&ycsb_results_d_, batch_size_ * sizeof(SUBStream_ycsb_result)));
 
-		ycsb_results_h_ = new SUBStream_ycsb_result[neworder_size_];
+		ycsb_results_h_ = new SUBStream_ycsb_result[batch_size_];
 		CUDA_CHECK(cudaStreamCreate(&ycsb_stream_));
 
 		CUDA_CHECK(cudaMalloc(&ycsb_update_keys_d_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
@@ -264,9 +264,9 @@ void SUBStreamHandle::import_tpcc(void *export_queries, TPCC_OP type) {
 void SUBStreamHandle::import_ycsb(void *export_queries) {
 	auto start = std::chrono::high_resolution_clock::now();
 
-	neworder_query_h_ = static_cast<TPCC_Neworder_query *>(export_queries);
-	CUDA_CHECK(cudaMemcpyAsync(neworder_query_d_, export_queries,
-		neworder_size_ * sizeof(TPCC_Neworder_query), cudaMemcpyHostToDevice,copy_stream_));
+	ycsb_query_h_ = static_cast<YCSB_query *>(export_queries);
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_query_d_, export_queries,
+		batch_size_ * sizeof(YCSB_query), cudaMemcpyHostToDevice,copy_stream_));
 
 
 	auto stop = std::chrono::high_resolution_clock::now();
@@ -333,8 +333,7 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 
 		ycsb_async_cpu_process(ycsb_db);
 
-		CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
-		CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	} else {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
