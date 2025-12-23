@@ -46,7 +46,6 @@ inline void print_config(const WorkloadConfig &config) {
 	}
 	std::cout << std::left << std::setw(width) << "Benchmark:" << config.benchmark << std::endl;
 	std::cout << std::left << std::setw(width) << "Worker Threads:" << config.num_threads << std::endl;
-	std::cout << std::left << std::setw(width) << "Transaction distribution:" << config.txn_dist << std::endl;
 
 	// 区分是按事务数量跑还是按时间跑
 	if (config.duration_seconds > 0) {
@@ -54,13 +53,14 @@ inline void print_config(const WorkloadConfig &config) {
 	} else {
 		std::cout << std::left << std::setw(width) << "Target Transactions:" << config.num_transactions << std::endl;
 	}
+
 	if (config.benchmark == TPCC) {
 		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.txn_rate * 100.0
 				<< "% (NewOrder)" << std::endl;
 	} else {
-		std::cout << std::left << std::setw(width) << "Transaction Distribution:" << config.txn_dist * 100.0
+		std::cout << std::left << std::setw(width) << "Transaction Distribution:" << config.txn_dist
 				<< "% (Read operation)" << std::endl;
-		std::cout << std::left << std::setw(width) << "Read Ratio:" << config.read_ratio * 100.0
+		std::cout << std::left << std::setw(width) << "Read Ratio:" << config.read_ratio
 				<< "% (Read operation)" << std::endl;
 	}
 
