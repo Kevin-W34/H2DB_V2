@@ -1347,6 +1347,7 @@ __global__ void ltpg_execute_ycsb_kernel(
 
 	auto txn_id = ycsb_queries[thID].txn_id;
 
+#pragma unroll
 	for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 		auto key = ycsb_queries[thID].requests[i].key;
 		auto type = ycsb_queries[thID].requests[i].op;
@@ -1375,6 +1376,7 @@ __global__ void ltpg_validate_ycsb_kernel(
 
 	auto txn_id = ycsb_queries[thID].txn_id;
 
+#pragma unroll
 	for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 		auto key = ycsb_queries[thID].requests[i].key;
 		auto type = ycsb_queries[thID].requests[i].op;
@@ -1421,10 +1423,15 @@ __global__ void ltpg_commit_ycsb_kernel(
 	atomicAdd(&result[0].abort_cnt, abort);
 
 	if (res) {
+#pragma unroll
 		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 			if (ycsb_queries[thID].requests[i].op == YCSB_OP::UPDATE) {
 				int idx = ycsb_queries[thID].requests[i].key;
-				ycsb_table[idx].txn_id = ycsb_queries[thID].txn_id;
+				if (idx > LTPG_POPULAR_RANGE) {
+					ycsb_table[idx].txn_id = ycsb_queries[thID].txn_id;
+				} else {
+					atomicExch(&ycsb_table[idx].txn_id, ycsb_queries[thID].txn_id);
+				}
 			}
 		}
 	}

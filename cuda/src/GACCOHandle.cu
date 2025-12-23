@@ -1280,21 +1280,20 @@ __global__ void prepare_ycsb_kernel(
 		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
 
 		uint32_t offset = 0;
-		// YCSB 每个事务的操作数是固定的，通常定义在 ycsb_config.h 中
-		uint32_t num_requests = YCSB_REQ_PER_TXN;
 
 		// 2. 计算当前 warp/组 的起始偏移量
 		// 只需要由 rank 0 的线程执行一次原子加，然后广播给组内其他线程
 		if (active.thread_rank() == 0) {
-			offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads() * num_requests);
+			offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads() * YCSB_REQ_PER_TXN);
 		}
 		// 广播基准偏移量，并加上当前线程的局部偏移
-		offset = active.shfl(offset, 0) + active.thread_rank() * num_requests;
+		offset = active.shfl(offset, 0) + active.thread_rank() * YCSB_REQ_PER_TXN;
 
 		auto txn_id = ycsb_query[thID].txn_id;
 
 		// 3. 遍历事务中的每个请求，填充访问表和辅助表
-		for (int i = 0; i < num_requests; ++i) {
+#pragma unroll
+		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 			auto key = ycsb_query[thID].requests[i].key;
 
 			// 填充 Access Table (用于后续排序和依赖检查)
@@ -1346,6 +1345,7 @@ __global__ void exec_ycsb_kernel(
 	if (warpID < batch_size && laneID == 0) {
 		auto txn_id = ycsb_query[warpID].txn_id;
 
+#pragma unroll
 		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 			auto key = ycsb_query[warpID].requests[i].key;
 			auto op = ycsb_query[warpID].requests[i].op;

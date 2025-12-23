@@ -9,7 +9,7 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 
-#define SUBSTREAM_POPULAR_RANGE 100
+#define SUBSTREAM_POPULAR_RANGE 10
 
 struct alignas(16) SUBStream_Txn_Aux {
 	uint32_t *order_id;
