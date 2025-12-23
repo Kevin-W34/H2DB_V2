@@ -1366,27 +1366,9 @@ __global__ void exec_ycsb_kernel(
 						tbl_ycsb[key].Y_FIELD0[0] = 'a';
 					}
 
-					// 3. 移交锁 (Handover Lock) 给下一个事务
 					volatile auto next_offset = tbl_ycsb_auxiliary->offset[key];
-
-					uint32_t max_accesses = batch_size * YCSB_REQ_PER_TXN;
-					bool has_next = false;
-
-					// 边界检查：确保 offset 未越界且下一个访问者仍针对同一个 Key
-					if (next_offset < max_accesses) {
-						if (tbl_ycsb_record->object_ids[next_offset] == key) {
-							has_next = true;
-						}
-					}
-
-					if (has_next) {
-						auto next_txn_id = tbl_ycsb_record->txn_ids[next_offset];
-						// 使用 CAS 确保安全性
-						atomicCAS(&tbl_ycsb_auxiliary->lock[key], txn_id, next_txn_id);
-					} else {
-						// 最后一个访问者释放锁
-						atomicCAS(&tbl_ycsb_auxiliary->lock[key], txn_id, 0xFFFFFFFF);
-					}
+					auto next_txn_id = tbl_ycsb_record->txn_ids[next_offset];
+					atomicExch(&tbl_ycsb_auxiliary->lock[key], next_txn_id);
 
 					done = true;
 				}
