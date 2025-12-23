@@ -359,10 +359,6 @@ void LTPGHandle::clear_auxiliary_struct() {
 	CUDA_CHECK(cudaMemcpyAsync(txn_aux_d_,txn_aux_h_,
 		sizeof(LTPG_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
 	if (config_.benchmark == TPCC) {
-		CUDA_CHECK(cudaMemsetAsync(neworder_query_d_,0,
-			neworder_size_*sizeof(TPCC_Neworder_query),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(payment_query_d_,0,
-			payment_size_*sizeof(TPCC_Payment_query),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(neworder_results_d_,0,
 			neworder_size_*sizeof(LTPG_neworder_result),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(payment_results_d_,0,
@@ -1345,7 +1341,6 @@ __global__ void ltpg_execute_ycsb_kernel(
 
 	auto txn_id = ycsb_queries[thID].txn_id;
 
-#pragma unroll
 	for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 		auto key = ycsb_queries[thID].requests[i].key;
 		auto type = ycsb_queries[thID].requests[i].op;
@@ -1374,7 +1369,6 @@ __global__ void ltpg_validate_ycsb_kernel(
 
 	auto txn_id = ycsb_queries[thID].txn_id;
 
-#pragma unroll
 	for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 		auto key = ycsb_queries[thID].requests[i].key;
 		auto type = ycsb_queries[thID].requests[i].op;
@@ -1421,7 +1415,6 @@ __global__ void ltpg_commit_ycsb_kernel(
 	atomicAdd(&result[0].abort_cnt, abort);
 
 	if (res) {
-#pragma unroll
 		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 			if (ycsb_queries[thID].requests[i].op == YCSB_OP::UPDATE) {
 				int idx = ycsb_queries[thID].requests[i].key;
