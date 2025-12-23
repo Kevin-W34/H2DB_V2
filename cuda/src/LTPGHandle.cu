@@ -1335,7 +1335,6 @@ __global__ void ltpg_commit_payment_kernel(
 	}
 }
 
-// 1. 执行阶段：读取数据并更新冲突标记
 __global__ void ltpg_execute_ycsb_kernel(
 	YCSB_Table *ycsb_table,
 	uint32_t batch_size,
@@ -1350,7 +1349,9 @@ __global__ void ltpg_execute_ycsb_kernel(
 
 	for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 		auto key = ycsb_queries[thID].requests[i].key;
-		auto type = ycsb_queries[thID].requests[i].op; // READ or UPDATE
+		auto type = ycsb_queries[thID].requests[i].op;
+
+		if (key < LTPG_POPULAR_RANGE)continue;
 
 		int idx = key;
 
@@ -1362,7 +1363,6 @@ __global__ void ltpg_execute_ycsb_kernel(
 	}
 }
 
-// 2. 验证阶段：检查冲突
 __global__ void ltpg_validate_ycsb_kernel(
 	YCSB_Table *ycsb_table,
 	uint32_t batch_size,
@@ -1378,12 +1378,12 @@ __global__ void ltpg_validate_ycsb_kernel(
 	for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 		auto key = ycsb_queries[thID].requests[i].key;
 		auto type = ycsb_queries[thID].requests[i].op;
+		if (key < LTPG_POPULAR_RANGE)continue;
 		int idx = key;
 
 		auto w_marked_id = ycsb_cm[idx].w_txn_id_;
 		auto r_marked_id = ycsb_cm[idx].r_txn_id_;
 
-		// 验证逻辑需严格参考 TPCC 的 validate kernel
 		if (type == YCSB_OP::READ) {
 			if (txn_id > w_marked_id) {
 				atomicOr(&ycsb_results[thID].raw, 1);
@@ -1399,7 +1399,6 @@ __global__ void ltpg_validate_ycsb_kernel(
 	}
 }
 
-// 3. 提交阶段：统计并应用写入
 __global__ void ltpg_commit_ycsb_kernel(
 	YCSB_Table *ycsb_table,
 	uint32_t batch_size,

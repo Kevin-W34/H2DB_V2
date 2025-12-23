@@ -1071,6 +1071,11 @@ __global__ void execute_warehouse_kernel(
 			}
 		}
 	}
+	// Write back logic
+	bool is_last_op = (txn_id == neworder_cnt + payment_cnt - 1) || (sorted_keys[txn_id + 1] != key);
+	if (is_last_op && (!is_read_initial || is_write)) {
+		tbl_warehouse[key].W_YTD = is_read_initial ? cur_w_ytd : scratchpad[ver_idx].w_ytd;
+	}
 }
 
 
@@ -1139,6 +1144,11 @@ __global__ void execute_district_kernel(
 				}
 			}
 		}
+	}
+	// Write back logic
+	bool is_last_op = (txn_id == neworder_cnt + payment_cnt - 1) || (sorted_keys[txn_id + 1] != key);
+	if (is_last_op && (!is_read_initial || is_write)) {
+		tbl_district[key].D_YTD = is_read_initial ? cur_d_ytd : scratchpad[ver_idx].d_ytd;
 	}
 }
 
@@ -1215,6 +1225,19 @@ __global__ void execute_customer_kernel(
 			}
 		}
 	}
+
+	bool is_last_op = (txn_id == neworder_cnt + payment_cnt - 1) || (sorted_keys[txn_id + 1] != key);
+	if (is_last_op && (!is_read_initial || is_write)) {
+		if (is_read_initial) {
+			tbl_customer[key].C_BALANCE = cur_c_balance;
+			tbl_customer[key].C_PAYMENT_CNT = cur_c_payment_cnt;
+			tbl_customer[key].C_YTD_PAYMENT = cur_c_ytd_payment;
+		} else {
+			tbl_customer[key].C_BALANCE = scratchpad[ver_idx].c_balance;
+			tbl_customer[key].C_PAYMENT_CNT = scratchpad[ver_idx].c_payment_cnt;
+			tbl_customer[key].C_YTD_PAYMENT = scratchpad[ver_idx].c_ytd_payment;
+		}
+	}
 }
 
 __global__ void execute_stock_kernel(
@@ -1229,7 +1252,7 @@ __global__ void execute_stock_kernel(
 	uint32_t *sorted_keys,
 	STOCK_Table *tbl_stock) {
 	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
-	if (txn_id >= neworder_cnt + payment_cnt) return;
+	if (txn_id >= neworder_cnt * 16) return;
 
 	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
 	EPIC_Access_Plan plan = out_plan[txn_id];
@@ -1299,6 +1322,21 @@ __global__ void execute_stock_kernel(
 					done = true;
 				}
 			}
+		}
+	}
+
+	bool is_last_op = (txn_id == neworder_cnt * 16 - 1) || (sorted_keys[txn_id + 1] != key);
+	if (is_last_op && (!is_read_initial || is_write)) {
+		if (is_read_initial) {
+			tbl_stock[key].S_QUANTITY = cur_s_quantity;
+			tbl_stock[key].S_YTD = cur_s_ytd;
+			tbl_stock[key].S_ORDER_CNT = cur_s_order_cnt;
+			tbl_stock[key].S_REMOTE_CNT = cur_s_remote_cnt;
+		} else {
+			tbl_stock[key].S_QUANTITY = scratchpad[ver_idx].s_quantity;
+			tbl_stock[key].S_YTD = scratchpad[ver_idx].s_ytd;
+			tbl_stock[key].S_ORDER_CNT = scratchpad[ver_idx].s_order_cnt;
+			tbl_stock[key].S_REMOTE_CNT = scratchpad[ver_idx].s_remote_cnt;
 		}
 	}
 }
@@ -1426,6 +1464,15 @@ __global__ void execute_ycsb_kernel(
 					done = true;
 				}
 			}
+		}
+	}
+
+	bool is_last_op = (idx == batch_size - 1) || (sorted_keys[idx + 1] != key);
+	if (is_last_op && (!is_read_initial || is_write)) {
+		if (is_read_initial) {
+			tbl_ycsb[key].txn_id = txn_id;
+		} else {
+			tbl_ycsb[key].txn_id = scratchpad[ver_idx].txn_id;
 		}
 	}
 }

@@ -833,6 +833,7 @@ __global__ void SUBStream_execute_ycsb_kernel(
 				last_txn_id = other_txn_id;
 			}
 		}
+
 		if (laneID == 0) {
 			ycsb_table[cur_row_id].txn_id = last_txn_id;
 		}

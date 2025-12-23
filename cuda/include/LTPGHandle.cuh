@@ -9,6 +9,9 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 
+#define LTPG_POPULAR_RANGE 100
+
+
 struct LTPG_Conflict_Marker {
 	uint32_t w_txn_id_;
 	uint32_t r_txn_id_;
