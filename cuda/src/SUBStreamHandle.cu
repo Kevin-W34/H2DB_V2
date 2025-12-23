@@ -326,7 +326,7 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 
 		prepare_ycsb_kernel();
 
-		SUBStream_execute_ycsb_kernel<<<(batch_size_ + 255) / 256,256,0,ycsb_stream_>>>(
+		SUBStream_execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
 			ycsb_num_runs_d_out_, ycsb_update_keys_d_uni_,
 			ycsb_counts_d_, ycsb_offsets_d_,
 			ycsb_update_results_d_sorted_, ycsb_db->get_ycsb());
@@ -432,7 +432,7 @@ void SUBStreamHandle::prepare_ycsb_kernel() {
 		ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
 		ycsb_update_keys_d_, ycsb_update_keys_d_sorted_,
 		ycsb_update_results_d_, ycsb_update_results_d_sorted_,
-		batch_size_, 0, sizeof(uint32_t) * 8, ycsb_stream_);
+		batch_size_ * YCSB_REQ_PER_TXN, 0, sizeof(uint32_t) * 8, ycsb_stream_);
 
 	cub::ConstantInputIterator<uint32_t> constant_one(1);
 	cub::DeviceReduce::ReduceByKey(
@@ -440,12 +440,12 @@ void SUBStreamHandle::prepare_ycsb_kernel() {
 		ycsb_update_keys_d_sorted_, ycsb_update_keys_d_uni_,
 		constant_one, ycsb_counts_d_,
 		ycsb_num_runs_d_out_,
-		cub::Sum(), batch_size_, ycsb_stream_);
+		cub::Sum(), batch_size_ * YCSB_REQ_PER_TXN, ycsb_stream_);
 
 	cub::DeviceScan::ExclusiveSum(
 		ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
 		ycsb_counts_d_, ycsb_offsets_d_,
-		batch_size_, ycsb_stream_);
+		batch_size_ * YCSB_REQ_PER_TXN, ycsb_stream_);
 }
 
 void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
@@ -488,6 +488,14 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 }
 
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
+	for (auto i = 0; i < batch_size_; ++i) {
+		auto query = ycsb_query_h_[i];
+		// auto txn_id = query.txn_id;
+		for (auto j = 0; j < YCSB_REQ_PER_TXN; ++j) {
+			// auto key = query.requests[j].key;
+			// auto op = query.requests[j].op;
+		}
+	}
 }
 
 __global__ void flatten_customer_updates_kernel(
