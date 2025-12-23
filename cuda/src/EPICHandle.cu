@@ -448,8 +448,8 @@ void EPICHandle::run(void *gpu_db_handle) {
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
 
-		mark_ycsb_kernel<<<(batch_size_* YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-			batch_size_* YCSB_REQ_PER_TXN,
+		mark_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+			batch_size_ * YCSB_REQ_PER_TXN,
 			ycsb_query_d_,
 			ycsb_results_d_, txn_aux_d_,
 			ycsb_keys_d_, ycsb_flag_d_, ycsb_versions_d_);
@@ -457,14 +457,14 @@ void EPICHandle::run(void *gpu_db_handle) {
 
 		prepare_ycsb_kernel();
 
-		// execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-		// 	batch_size_* YCSB_REQ_PER_TXN,
-		// 	ycsb_query_d_,
-		// 	ycsb_results_d_,
-		// 	ycsb_versions_d_sorted_, ycsb_scratchpad_d_,
-		// 	ycsb_access_plan_d_, ycsb_keys_d_sorted_, ycsb_db->get_ycsb());
+		execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+			batch_size_ * YCSB_REQ_PER_TXN,
+			ycsb_query_d_,
+			ycsb_results_d_,
+			ycsb_versions_d_sorted_, ycsb_scratchpad_d_,
+			ycsb_access_plan_d_, ycsb_keys_d_sorted_, ycsb_db->get_ycsb());
 
-		// CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	} else {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
@@ -1401,39 +1401,32 @@ __global__ void execute_ycsb_kernel(
 
 	uint32_t local_row_key; // 寄存器/栈上的临时行数据
 
-	// --- 阶段 1: 初始读取 ---
 	if (is_read_initial) {
 		local_row_key = tbl_ycsb[key].Y_KEY;
-
 		if (is_write) {
 			scratchpad[ver_idx].key = local_row_key;
-			__threadfence(); // 确保数据写入可见
 			scratchpad[ver_idx].readyFlag = true;
 		}
 	}
-
-	// --- 阶段 2: 依赖等待与读取 ---
+	active.sync();
 	if (!is_read_initial) {
 		bool done = false;
 		while (!done) {
-			uint32_t dependency_idx = is_write ? (ver_idx - 1) : ver_idx;
-
-			if (scratchpad[dependency_idx].readyFlag) {
-				// 读取依赖版本
-				local_row_key = scratchpad[dependency_idx].key;
-
-				if (is_write) {
+			if (is_write) {
+				volatile auto flag_ptr = scratchpad[ver_idx - 1].readyFlag;
+				if (flag_ptr) {
+					// 读取依赖版本
+					local_row_key = scratchpad[ver_idx - 1].key;
 					scratchpad[ver_idx].key = local_row_key;
-					__threadfence();
 					scratchpad[ver_idx].readyFlag = true;
+					done = true;
 				}
-				done = true;
+			} else {
+				volatile auto flag_ptr = scratchpad[ver_idx].readyFlag;
+				if (flag_ptr) {
+					done = true;
+				}
 			}
-			// 可以在这里加少量 __nanosleep 或对应的退避策略
 		}
-	}
-
-	// --- 阶段 3: 结果回填 (如果是 Read) ---
-	if (!is_write) {
 	}
 }
