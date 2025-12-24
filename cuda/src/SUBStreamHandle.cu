@@ -20,7 +20,8 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 	  tbl_order_size_(config.scale_factor * DIST_PER_WH * CUST_PER_DIST),
 	  tbl_orderline_size_(config.scale_factor * DIST_PER_WH * OL_PER_DIST),
 	  tbl_stock_size_(config.scale_factor * MAX_ITEMS),
-	  tbl_item_size_(MAX_ITEMS) {
+	  tbl_item_size_(MAX_ITEMS),
+	  tbl_ycsb_size(config.scale_factor * YCSB_SF_UNIT_SIZE) {
 	CUDA_CHECK(cudaStreamCreate(&copy_stream_));
 	CUDA_CHECK(cudaStreamCreate(&exec_stream_));
 	CUDA_CHECK(cudaMallocHost(&txn_aux_h_,sizeof(SUBStream_Txn_Aux)));
