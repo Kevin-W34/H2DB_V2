@@ -62,11 +62,6 @@ private:
 	// 本地读写集
 	std::pmr::vector<void *> read_set_; // 仅存储 Key (Header指针)
 	std::pmr::vector<WriteElement> write_set_;
-
-	// 辅助查找，避免重复添加
-	// 注意：在 Aria 中，为了性能，执行阶段通常只做简单的 append，冲突检查在 commit 阶段做
-	// 但为了 read-your-own-writes，我们需要快速查找 write_set
-	// 这里使用简单的线性查找，因为单事务操作数通常较少
 };
 
 // =========================================================
@@ -80,7 +75,7 @@ public:
 	}
 
 	void Register(uint32_t thread_id, CC_ARIA *cc) {
-		std::lock_guard<std::mutex> lock(mtx_);
+		std::lock_guard lock(mtx_);
 		if (registry_.size() <= thread_id) {
 			registry_.resize(thread_id + 1);
 			commit_status_.resize(thread_id + 1);
@@ -89,7 +84,7 @@ public:
 	}
 
 	void GlobalBarrier(uint32_t thread_num) {
-		std::unique_lock<std::mutex> lock(mtx_);
+		std::unique_lock lock(mtx_);
 		arrived_count_++;
 		if (arrived_count_ == thread_num) {
 			arrived_count_ = 0;
@@ -143,7 +138,7 @@ public:
 
 	// 清理 Reservation Table (在 Batch 结束时调用)
 	void ClearReservation() {
-		std::lock_guard<std::mutex> lock(table_mtx_);
+		std::lock_guard lock(table_mtx_);
 		reservation_table_.clear();
 	}
 

@@ -115,6 +115,7 @@ private:
 	uint64_t total_abort_cnt_{0};
 	uint64_t copy_time_{0};
 	uint64_t exec_time_{0};
+	LTPG_Txn_Aux res{};
 
 	TPCC_Neworder_query *neworder_query_d_{nullptr};
 	TPCC_Payment_query *payment_query_d_{nullptr};

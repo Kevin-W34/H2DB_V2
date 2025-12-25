@@ -56,6 +56,8 @@ LTPGHandle::LTPGHandle(const WorkloadConfig &config)
 	}
 
 	CUDA_CHECK(cudaMallocHost(&txn_aux_h_,sizeof(LTPG_Txn_Aux)));
+	txn_aux_h_->commit_cnt = 0;
+	txn_aux_h_->abort_cnt = 0;
 	CUDA_CHECK(cudaMalloc(&txn_aux_h_->order_id, tbl_district_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&txn_aux_h_->neworder_id, tbl_district_size_ * sizeof(uint32_t)));
 	CUDA_CHECK(cudaMalloc(&txn_aux_h_->history_id, tbl_district_size_ * sizeof(uint32_t)));
@@ -317,10 +319,8 @@ void LTPGHandle::run(void *gpu_db_handle) {
 	} else {
 	}
 
-	CUDA_CHECK(cudaMemcpyAsync(&commit_cnt_,&txn_aux_d_->commit_cnt,
-		sizeof(uint32_t),cudaMemcpyDeviceToHost,exec_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(&abort_cnt_,&txn_aux_d_->abort_cnt,
-		sizeof(uint32_t),cudaMemcpyDeviceToHost,exec_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(&res,txn_aux_d_,
+		sizeof(LTPG_Txn_Aux),cudaMemcpyDeviceToHost,exec_stream_));
 	++batch_cnt_;
 	auto stop = std::chrono::high_resolution_clock::now();
 	exec_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
@@ -330,15 +330,15 @@ void LTPGHandle::run(void *gpu_db_handle) {
 void LTPGHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
 	CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 	if (config_.benchmark == TPCC) {
-		commit_cnt = commit_cnt_;
-		abort_cnt = abort_cnt_;
+		commit_cnt = res.commit_cnt;
+		abort_cnt = res.abort_cnt;
 		total_commit_cnt_ += commit_cnt;
 		total_abort_cnt_ += abort_cnt;
 		commit_cnt_ = 0;
 		abort_cnt_ = 0;
 	} else if (config_.benchmark == YCSB) {
-		commit_cnt = commit_cnt_;
-		abort_cnt = abort_cnt_;
+		commit_cnt = res.commit_cnt;
+		abort_cnt = res.abort_cnt;
 		total_commit_cnt_ += commit_cnt;
 		total_abort_cnt_ += abort_cnt;
 		commit_cnt_ = 0;

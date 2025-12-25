@@ -139,14 +139,13 @@ protected:
 		if (rc == RC::ABORT) {
 			return false;
 		}
-		auto o_id = district.D_NEXT_O_ID++;
 
-		// CONCURRENCY-CONTROL: Update District table
-		rc = cc_manager_->update(district_handle, district);
-		if (rc == RC::ABORT) {
-			return false;
-		}
-
+		// auto o_id = district.D_NEXT_O_ID++;
+		// // CONCURRENCY-CONTROL: Update District table
+		// rc = cc_manager_->update(district_handle, district);
+		// if (rc == RC::ABORT) {
+		// 	return false;
+		// }
 
 		// CONCURRENCY-CONTROL: Read on Customer table
 		auto customer_handle = tpcc_db->template get_table<CUSTOMER_Table, HeaderPolicy, Table_CHM>("customer")
