@@ -94,31 +94,44 @@ struct alignas(16) SILOHeader {
 	bool is_deleted() const { return tombstone_.load(std::memory_order_acquire); }
 };
 
-// ==========================================
-// 2PL Header (悲观锁)
-// ==========================================
-struct alignas(16) TwoPLHeader {
-	std::atomic<uint32_t> latch_word{0};
+struct alignas(16) ARIAHeader {
+	// 64位元数据：
+	// Bit 0: Delete Bit (1 = deleted, 0 = valid)
+	// Bit 1-63: Unused (Aria 协议不需要)
+	uint64_t _metadata{0};
 
-	// 压缩空间：我们可以利用 padding，或者单独开一个 bool
-	// 这里为了简单直观，单独定义 atomic<bool>
-	std::atomic<bool> tombstone_{false};
+	static constexpr uint64_t DELETE_BIT = 1ull << 0;
+	// Aria 不需要锁位 (Lock Bit) 或 时间戳 (TID) 来进行并发控制，
+	// 因为冲突检测是在 Commit 阶段通过全局读写集对比完成的。
+	// 这里仅维护一个元数据字，用于标记删除状态和字节对齐。
 
-	// 逻辑锁信息
-	std::atomic<uint64_t> lock_info{0};
-
-	void reset() {
-		latch_word.store(0, std::memory_order_relaxed);
-		tombstone_.store(false, std::memory_order_relaxed);
-		lock_info.store(0, std::memory_order_relaxed);
+	// 初始化
+	void init() {
+		_metadata = 0;
 	}
 
-	void mark_deleted() {
-		tombstone_.store(true, std::memory_order_release);
-	}
+	// ==========================
+	// Tombstone 接口 (存储层通用)
+	// ==========================
 
+	// 检查是否被标记为逻辑删除
 	bool is_deleted() const {
-		return tombstone_.load(std::memory_order_acquire);
+		return _metadata & DELETE_BIT;
+	}
+
+	// 标记为删除 (在 Commit 阶段写入时调用)
+	void mark_deleted() {
+		_metadata |= DELETE_BIT;
+	}
+
+	// 取消删除标记 (用于 Insert 复用旧槽位时)
+	void unmark_deleted() {
+		_metadata &= ~DELETE_BIT;
+	}
+
+	// 获取原始元数据 (调试用)
+	uint64_t get_raw() const {
+		return _metadata;
 	}
 };
 

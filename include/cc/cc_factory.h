@@ -19,10 +19,10 @@ inline void register_cc(const WorkloadConfig &config, CCManager *&cc) {
 	if (!config.use_gpu) {
 		if (config.selected_cc == SILO) {
 			cc = new CC_SILO();
-		} else if (config.selected_cc == TWOPL) {
-			std::cout << "TWO PL not supported yet" << std::endl;
-		} else if (config.selected_cc == HSTORE) {
-			std::cout << "HSTORE not supported yet" << std::endl;
+		} else if (config.selected_cc == ARIA) {
+			std::cout << "ARIA not supported yet" << std::endl;
+		} else if (config.selected_cc == BAMBOO) {
+			std::cout << "BAMBOO not supported yet" << std::endl;
 		} else if (config.selected_cc == TICTOC) {
 			std::cout << "TICTOC not supported yet" << std::endl;
 		} else if (config.selected_cc == WAIT_DIE) {

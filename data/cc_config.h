@@ -11,8 +11,8 @@ enum class RC {
 
 enum CCProtocol {
 	SILO,
-	TWOPL,
-	HSTORE,
+	ARIA,
+	BAMBOO,
 	TICTOC,
 	WAIT_DIE,
 	NO_WAIT,

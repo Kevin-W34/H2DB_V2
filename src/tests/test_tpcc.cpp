@@ -20,10 +20,11 @@ void test_tpcc(const WorkloadConfig &config) {
 			if (config.selected_cc == SILO) {
 				run_cpu_tpcc<SILOHeader>(config);
 				std::cout << "CC Mode is SILO" << std::endl;
-			} else if (config.selected_cc == TWOPL) {
-				std::cout << "TWO PL not supported yet" << std::endl;
-			} else if (config.selected_cc == HSTORE) {
-				std::cout << "HSTORE not supported yet" << std::endl;
+			} else if (config.selected_cc == ARIA) {
+				run_cpu_tpcc<ARIAHeader>(config);
+				std::cout << "CC Mode is ARIA" << std::endl;
+			} else if (config.selected_cc == BAMBOO) {
+				std::cout << "BAMBOO not supported yet" << std::endl;
 			} else if (config.selected_cc == TICTOC) {
 				std::cout << "TICTOC not supported yet" << std::endl;
 			} else if (config.selected_cc == WAIT_DIE) {
