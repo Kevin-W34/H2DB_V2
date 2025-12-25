@@ -22,7 +22,6 @@ inline void register_cc(uint32_t thread_id, const WorkloadConfig &config, CCMana
 			cc = new CC_SILO();
 		} else if (config.selected_cc == ARIA) {
 			cc = new CC_ARIA(thread_id, config.num_threads);
-			// std::cout << "ARIA not supported yet" << std::endl;
 		} else if (config.selected_cc == BAMBOO) {
 			std::cout << "BAMBOO not supported yet" << std::endl;
 		} else if (config.selected_cc == TICTOC) {
