@@ -208,7 +208,7 @@ run_ycsb_experiments() {
 run_tpcc_experiments() {
     log_info "=== Starting TPC-C Experiments ==="
     local bench_type=0
-    local txn_rates=(0 0.5 1.0)
+    local txn_rates=(0.5)
     local tpcc_sfs=(4 8 16 32)
     local gpu_batches=(512 1024 2048 4096 8192)
 

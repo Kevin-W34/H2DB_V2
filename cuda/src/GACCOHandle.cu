@@ -1134,6 +1134,7 @@ __global__ void exec_neworder_kernel(
 		}
 	}
 
+	// warpID = thID >> 5;
 	if (warpID < neworder_cnt) {
 		bool done = false;
 		auto txn_id = neworder_query[warpID].txn_id;
@@ -1191,6 +1192,7 @@ __global__ void exec_payment_kernel(
 	auto laneID = threadIdx.x & 31;
 	auto warpID = thID >> 5;
 	if (warpID < payment_cnt && laneID == 0) {
+		// && laneID == 0
 		auto txn_id = payment_query[warpID].txn_id;
 		auto w_id = payment_query[warpID].p_w_id - 1;
 		auto idx = w_id;

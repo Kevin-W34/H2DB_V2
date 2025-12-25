@@ -1008,20 +1008,6 @@ __global__ void execute_warehouse_kernel(
 	auto is_read_initial = plan.is_read_initial;
 	bool is_write = plan.is_write;
 
-	// if (!is_write) {
-	// 	// NewOrder Txn (Read Only for WH)
-	// 	auto n_idx = plan.query_offset;
-	// 	if (key == 0) {
-	// 		printf("key:%d,txn_id:%d,n_idx:%d,ver_dest:%d\n", key, txn_id, n_idx, ver_idx);
-	// 	}
-	// } else {
-	// 	// Payment Txn (Read Write for WH)
-	// 	auto p_idx = plan.query_offset;
-	// 	h_amount = payment_query[p_idx].p_h_amount;
-	// 	if (key == 0) {
-	// 		printf("key:%d,txn_id:%d,p_idx:%d,ver_dest:%d\n", key, txn_id, p_idx, ver_idx);
-	// 	}
-	// }
 	if (is_write) {
 		auto p_idx = plan.query_offset;
 		h_amount = payment_query[p_idx].p_h_amount;
