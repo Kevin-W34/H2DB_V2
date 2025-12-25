@@ -433,18 +433,18 @@ void EPICHandle::run(void *gpu_db_handle) {
 			neworder_results_d_, payment_results_d_,
 			customer_versions_d_sorted_, customer_scratchpad_d_,
 			customer_access_plan_d_, customer_keys_d_sorted_, tpcc_db->get_customer());
-		execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
-			neworder_size_, payment_size_,
-			neworder_query_d_, payment_query_d_,
-			neworder_results_d_, payment_results_d_,
-			stock_versions_d_sorted_, stock_scratchpad_d_,
-			stock_access_plan_d_, stock_keys_d_sorted_, tpcc_db->get_stock());
+		// execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+		// 	neworder_size_, payment_size_,
+		// 	neworder_query_d_, payment_query_d_,
+		// 	neworder_results_d_, payment_results_d_,
+		// 	stock_versions_d_sorted_, stock_scratchpad_d_,
+		// 	stock_access_plan_d_, stock_keys_d_sorted_, tpcc_db->get_stock());
 
 
 		CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(district_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
-		CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
+		// CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
 
@@ -996,11 +996,12 @@ __global__ void execute_warehouse_kernel(
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	WAREHOUSE_Table *tbl_warehouse) {
-	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
-	if (txn_id >= neworder_cnt + payment_cnt) return;
+	uint32_t thID = blockIdx.x * blockDim.x + threadIdx.x;
+	if (thID >= neworder_cnt + payment_cnt) return;
 
 	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
-	EPIC_Access_Plan plan = out_plan[txn_id];
+	uint32_t real_txn_id = sorted_vals[thID].txn_id;
+	EPIC_Access_Plan plan = out_plan[real_txn_id];
 
 	double h_amount = 0.0;
 	auto key = plan.key;
@@ -1058,7 +1059,7 @@ __global__ void execute_warehouse_kernel(
 		}
 	}
 	// Write back logic
-	bool is_last_op = (txn_id == neworder_cnt + payment_cnt - 1) || (sorted_keys[txn_id + 1] != key);
+	bool is_last_op = (thID == neworder_cnt + payment_cnt - 1) || (sorted_keys[thID + 1] != key);
 	if (is_last_op && (!is_read_initial || is_write)) {
 		tbl_warehouse[key].W_YTD = is_read_initial ? cur_w_ytd : scratchpad[ver_idx].w_ytd;
 	}
@@ -1076,11 +1077,13 @@ __global__ void execute_district_kernel(
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	DISTRICT_Table *tbl_district) {
-	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
-	if (txn_id >= neworder_cnt + payment_cnt) return;
+	uint32_t thID = blockIdx.x * blockDim.x + threadIdx.x;
+	if (thID >= neworder_cnt + payment_cnt) return;
 
 	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
-	EPIC_Access_Plan plan = out_plan[txn_id];
+
+	uint32_t real_txn_id = sorted_vals[thID].txn_id;
+	EPIC_Access_Plan plan = out_plan[real_txn_id];
 
 	double h_amount = 0.0;
 	auto key = plan.key;
@@ -1132,7 +1135,7 @@ __global__ void execute_district_kernel(
 		}
 	}
 	// Write back logic
-	bool is_last_op = (txn_id == neworder_cnt + payment_cnt - 1) || (sorted_keys[txn_id + 1] != key);
+	bool is_last_op = (thID == neworder_cnt + payment_cnt - 1) || (sorted_keys[thID + 1] != key);
 	if (is_last_op && (!is_read_initial || is_write)) {
 		tbl_district[key].D_YTD = is_read_initial ? cur_d_ytd : scratchpad[ver_idx].d_ytd;
 	}
@@ -1149,11 +1152,13 @@ __global__ void execute_customer_kernel(
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	CUSTOMER_Table *tbl_customer) {
-	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
-	if (txn_id >= neworder_cnt + payment_cnt) return;
+	uint32_t thID = blockIdx.x * blockDim.x + threadIdx.x;
+	if (thID >= neworder_cnt + payment_cnt) return;
 
 	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
-	EPIC_Access_Plan plan = out_plan[txn_id];
+
+	uint32_t real_txn_id = sorted_vals[thID].txn_id;
+	EPIC_Access_Plan plan = out_plan[real_txn_id];
 
 	double h_amount = 0.0;
 	auto key = plan.key;
@@ -1212,7 +1217,7 @@ __global__ void execute_customer_kernel(
 		}
 	}
 
-	bool is_last_op = (txn_id == neworder_cnt + payment_cnt - 1) || (sorted_keys[txn_id + 1] != key);
+	bool is_last_op = (thID == neworder_cnt + payment_cnt - 1) || (sorted_keys[thID + 1] != key);
 	if (is_last_op && (!is_read_initial || is_write)) {
 		if (is_read_initial) {
 			tbl_customer[key].C_BALANCE = cur_c_balance;
@@ -1237,11 +1242,15 @@ __global__ void execute_stock_kernel(
 	EPIC_Access_Plan *out_plan,
 	uint32_t *sorted_keys,
 	STOCK_Table *tbl_stock) {
-	uint32_t txn_id = blockIdx.x * blockDim.x + threadIdx.x;
-	if (txn_id >= neworder_cnt * 16) return;
+	uint32_t thID = blockIdx.x * blockDim.x + threadIdx.x;
+	if (thID >= neworder_cnt * 16) return;
+
+	if (sorted_vals[thID].txn_id == 0xffffffff) return;
 
 	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
-	EPIC_Access_Plan plan = out_plan[txn_id];
+
+	uint32_t query_offset = sorted_vals[thID].query_offset;
+	EPIC_Access_Plan plan = out_plan[query_offset];
 
 	double h_amount = 0.0;
 	auto key = plan.key;
@@ -1311,7 +1320,7 @@ __global__ void execute_stock_kernel(
 		}
 	}
 
-	bool is_last_op = (txn_id == neworder_cnt * 16 - 1) || (sorted_keys[txn_id + 1] != key);
+	bool is_last_op = (thID == neworder_cnt * 16 - 1) || (sorted_keys[thID + 1] != key);
 	if (is_last_op && (!is_read_initial || is_write)) {
 		if (is_read_initial) {
 			tbl_stock[key].S_QUANTITY = cur_s_quantity;
