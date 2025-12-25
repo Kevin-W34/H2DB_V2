@@ -95,43 +95,67 @@ struct alignas(16) SILOHeader {
 };
 
 struct alignas(16) ARIAHeader {
-	// 64位元数据：
-	// Bit 0: Delete Bit (1 = deleted, 0 = valid)
-	// Bit 1-63: Unused (Aria 协议不需要)
-	uint64_t _metadata{0};
+	// 将元数据改为原子类型，保证线程安全
+	std::atomic<uint64_t> _metadata{0};
 
+	// 定义 Delete Bit 的位置
 	static constexpr uint64_t DELETE_BIT = 1ull << 0;
-	// Aria 不需要锁位 (Lock Bit) 或 时间戳 (TID) 来进行并发控制，
-	// 因为冲突检测是在 Commit 阶段通过全局读写集对比完成的。
-	// 这里仅维护一个元数据字，用于标记删除状态和字节对齐。
 
-	// 初始化
-	void init() {
-		_metadata = 0;
+	// ARIA 协议通常不需要 TID 或 Lock Bit，因为冲突检测是在 Reservation/Check 阶段完成的。
+	// 但如果有其他元数据（如保留位、epoch等），可以继续利用 _metadata 的高位。
+
+	// 构造函数
+	ARIAHeader() : _metadata(0) {
 	}
 
 	// ==========================
-	// Tombstone 接口 (存储层通用)
+	// 初始化与重置
+	// ==========================
+	void init() {
+		// 使用 relaxed，因为初始化通常发生在发布给其他线程之前
+		_metadata.store(0, std::memory_order_relaxed);
+	}
+
+	void reset() {
+		// 重置时清除所有状态
+		_metadata.store(0, std::memory_order_relaxed);
+	}
+
+	// ==========================
+	// Tombstone 接口 (并发安全版)
 	// ==========================
 
 	// 检查是否被标记为逻辑删除
 	bool is_deleted() const {
-		return _metadata & DELETE_BIT;
+		// 使用 acquire 确保读取到其他线程 release 的最新状态
+		return (_metadata.load(std::memory_order_acquire) & DELETE_BIT) != 0;
 	}
 
 	// 标记为删除 (在 Commit 阶段写入时调用)
 	void mark_deleted() {
-		_metadata |= DELETE_BIT;
+		// fetch_or 是原子的 Read-Modify-Write 操作
+		// 使用 release 确保此操作前的内存写入对其他 acquire 的线程可见
+		_metadata.fetch_or(DELETE_BIT, std::memory_order_release);
 	}
 
 	// 取消删除标记 (用于 Insert 复用旧槽位时)
 	void unmark_deleted() {
-		_metadata &= ~DELETE_BIT;
+		// 使用 fetch_and 进行位清除
+		_metadata.fetch_and(~DELETE_BIT, std::memory_order_release);
 	}
 
-	// 获取原始元数据 (调试用)
+	// ==========================
+	// 辅助工具
+	// ==========================
+
+	// 获取原始元数据 (原子快照)
 	uint64_t get_raw() const {
-		return _metadata;
+		return _metadata.load(std::memory_order_acquire);
+	}
+
+	// 如果需要无锁地设置整个 metadata (慎用)
+	void set_raw(uint64_t new_val) {
+		_metadata.store(new_val, std::memory_order_release);
 	}
 };
 
