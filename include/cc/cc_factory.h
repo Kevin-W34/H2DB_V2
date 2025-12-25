@@ -2,6 +2,7 @@
 
 #ifndef CC_FACTORY_H
 #define CC_FACTORY_H
+#include "cc_aria.h"
 #include "cc_nowait.h"
 #include "cc_config.h"
 #include "cc_headers.h"
@@ -15,12 +16,13 @@
 #include "cc_theo.h"
 #include "workload_config.h"
 
-inline void register_cc(const WorkloadConfig &config, CCManager *&cc) {
+inline void register_cc(uint32_t thread_id, const WorkloadConfig &config, CCManager *&cc) {
 	if (!config.use_gpu) {
 		if (config.selected_cc == SILO) {
 			cc = new CC_SILO();
 		} else if (config.selected_cc == ARIA) {
-			std::cout << "ARIA not supported yet" << std::endl;
+			cc = new CC_ARIA(thread_id, config.num_threads);
+			// std::cout << "ARIA not supported yet" << std::endl;
 		} else if (config.selected_cc == BAMBOO) {
 			std::cout << "BAMBOO not supported yet" << std::endl;
 		} else if (config.selected_cc == TICTOC) {

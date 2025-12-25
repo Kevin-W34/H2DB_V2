@@ -52,11 +52,6 @@ RC CC_ARIA::delete_impl(void *header_ptr) {
     return RC::OK;
 }
 
-void CC_ARIA::abort() {
-    read_set_.clear();
-    write_set_.clear();
-}
-
 bool CC_ARIA::commit() {
     auto &manager = AriaHelper::GetInstance();
 

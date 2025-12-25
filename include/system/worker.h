@@ -22,7 +22,7 @@ public:
 	       Database *db)
 		: thread_id_(thread_id), workload_(workload),
 		  db_(db) {
-		register_cc(workload_->GetConfig(), cc_manager_);
+		register_cc(thread_id, workload_->GetConfig(), cc_manager_);
 	}
 
 	virtual ~Worker() = default;
