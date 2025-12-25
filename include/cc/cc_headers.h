@@ -126,37 +126,18 @@ struct alignas(16) ARIAHeader {
 	// ==========================
 
 	// 检查是否被标记为逻辑删除
-	bool is_deleted() const {
-		// 使用 acquire 确保读取到其他线程 release 的最新状态
-		return (_metadata.load(std::memory_order_acquire) & DELETE_BIT) != 0;
-	}
+	bool is_deleted() const { return (_metadata.load(std::memory_order_acquire) & DELETE_BIT) != 0; }
 
 	// 标记为删除 (在 Commit 阶段写入时调用)
-	void mark_deleted() {
-		// fetch_or 是原子的 Read-Modify-Write 操作
-		// 使用 release 确保此操作前的内存写入对其他 acquire 的线程可见
-		_metadata.fetch_or(DELETE_BIT, std::memory_order_release);
-	}
+	void mark_deleted() { _metadata.fetch_or(DELETE_BIT, std::memory_order_release); }
 
 	// 取消删除标记 (用于 Insert 复用旧槽位时)
-	void unmark_deleted() {
-		// 使用 fetch_and 进行位清除
-		_metadata.fetch_and(~DELETE_BIT, std::memory_order_release);
-	}
+	void unmark_deleted() { _metadata.fetch_and(~DELETE_BIT, std::memory_order_release); }
 
-	// ==========================
-	// 辅助工具
-	// ==========================
 
-	// 获取原始元数据 (原子快照)
-	uint64_t get_raw() const {
-		return _metadata.load(std::memory_order_acquire);
-	}
+	uint64_t get_raw() const { return _metadata.load(std::memory_order_acquire); }
 
-	// 如果需要无锁地设置整个 metadata (慎用)
-	void set_raw(uint64_t new_val) {
-		_metadata.store(new_val, std::memory_order_release);
-	}
+	void set_raw(uint64_t new_val) { _metadata.store(new_val, std::memory_order_release); }
 };
 
 // ==========================================

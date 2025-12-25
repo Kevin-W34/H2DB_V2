@@ -20,7 +20,8 @@ void test_ycsb(const WorkloadConfig &config) {
 				run_cpu_ycsb<SILOHeader>(config);
 				std::cout << "CC Mode is SILO" << std::endl;
 			} else if (config.selected_cc == ARIA) {
-				std::cout << "ARIA not supported yet" << std::endl;
+				run_cpu_ycsb<ARIAHeader>(config);
+				std::cout << "CC Mode is ARIA" << std::endl;
 			} else if (config.selected_cc == BAMBOO) {
 				std::cout << "BAMBOO not supported yet" << std::endl;
 			} else if (config.selected_cc == TICTOC) {
