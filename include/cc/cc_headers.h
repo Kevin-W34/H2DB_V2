@@ -140,6 +140,16 @@ struct alignas(16) ARIAHeader {
 	void set_raw(uint64_t new_val) { _metadata.store(new_val, std::memory_order_release); }
 };
 
+struct BAMBOOHeader {
+	// 布局: [Writer(1b) | Retired(1b) | TxnID(62b)]
+	std::atomic<uint64_t> lock_info{0};
+	std::atomic<bool> tombstone_{false};
+
+	bool is_deleted() const { return tombstone_.load(std::memory_order_acquire); }
+	void mark_deleted() { tombstone_.store(true, std::memory_order_release); }
+	void unmark_deleted() { tombstone_.store(false, std::memory_order_release); }
+};
+
 // ==========================================
 // 2PL Header (悲观锁)
 // ==========================================
