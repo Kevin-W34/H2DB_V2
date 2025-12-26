@@ -25,7 +25,7 @@ void print_help() {
 WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
-	config.selected_cc = EPIC;
+	config.selected_cc = GACCO;
 	config.scale_factor = 16;
 	config.num_threads = 1;
 	config.duration_seconds = 10;

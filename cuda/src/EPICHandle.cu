@@ -433,18 +433,18 @@ void EPICHandle::run(void *gpu_db_handle) {
 			neworder_results_d_, payment_results_d_,
 			customer_versions_d_sorted_, customer_scratchpad_d_,
 			customer_access_plan_d_, customer_keys_d_sorted_, tpcc_db->get_customer());
-		// execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
-		// 	neworder_size_, payment_size_,
-		// 	neworder_query_d_, payment_query_d_,
-		// 	neworder_results_d_, payment_results_d_,
-		// 	stock_versions_d_sorted_, stock_scratchpad_d_,
-		// 	stock_access_plan_d_, stock_keys_d_sorted_, tpcc_db->get_stock());
+		execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+			neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_,
+			neworder_results_d_, payment_results_d_,
+			stock_versions_d_sorted_, stock_scratchpad_d_,
+			stock_access_plan_d_, stock_keys_d_sorted_, tpcc_db->get_stock());
 
 
 		CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(district_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
-		// CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
 
@@ -1259,8 +1259,9 @@ __global__ void execute_stock_kernel(
 	bool is_write = plan.is_write;
 
 	if (is_write) {
-		auto p_idx = plan.query_offset;
-		h_amount = payment_query[p_idx].p_h_amount;
+		auto q_offset = plan.query_offset >> 4;
+		auto q_id = plan.query_offset & 0xf;
+		h_amount = neworder_query[q_offset].no_qty[q_id];
 	}
 
 	uint64_t cur_s_quantity{0};

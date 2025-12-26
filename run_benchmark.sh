@@ -26,7 +26,7 @@ readonly COLOR_ERR="\033[31m"     # Red
 
 # === 核心测试参数 ===
 readonly DURATION=10
-readonly THREAD_LIST=(1 2 4 6 8 12)
+readonly THREAD_LIST=(1 2 4 8)
 readonly CPU_CC_IDS=(0 5)
 readonly GPU_CC_IDS=(7 8 9 11)
 
@@ -251,7 +251,7 @@ main() {
     check_prerequisites
 
     log_info "Starting Benchmark Suite..."
-    run_ycsb_experiments
+#    run_ycsb_experiments
     run_tpcc_experiments
     log_info "All benchmarks completed."
 }
