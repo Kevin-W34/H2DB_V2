@@ -94,9 +94,9 @@ public:
 		return instance;
 	}
 
-	bool is_transaction_committed(uint64_t txn_id);
+	bool is_transaction_committed(uint64_t txn_id) { return true; }
 
-	bool is_transaction_aborted(uint64_t txn_id);
+	bool is_transaction_aborted(uint64_t txn_id) { return false; }
 };
 
 #endif //CC_BAMBOO_H

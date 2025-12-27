@@ -117,84 +117,85 @@ RC CC_SILO::delete_impl(void *header_ptr) {
 }
 
 bool CC_SILO::commit() {
-		// 1. 排序写集 (防止死锁)
-		std::sort(write_set_.begin(), write_set_.end(), [](const WriteElement &a, const WriteElement &b) {
-			return a.header < b.header;
-		});
-		// 2. 锁定写集 (Phase 1)
-		for (const auto &item: write_set_) {
-			if (!item.header->try_lock()) {
-				unlock_write_set(item.header);
-				return false;
-			}
+	// 1. 排序写集 (防止死锁)
+	std::sort(write_set_.begin(), write_set_.end(), [](const WriteElement &a, const WriteElement &b) {
+		return a.header < b.header;
+	});
+	// 2. 锁定写集 (Phase 1)
+	for (const auto &item: write_set_) {
+		if (!item.header->try_lock()) {
+			unlock_write_set(item.header);
+			return false;
 		}
-		// [关键修正] 3. 内存屏障 (Serialization Point)
-		// 确保所有的锁都已经获取成功，且对其他核心可见，之后才能读取读集版本。
-		// Silo 论文强调：Memory fence to ensure all locks are held before validation.
-		std::atomic_thread_fence(std::memory_order_seq_cst);
-		// 4. 计算全局 TID (Phase 2)
-		// Silo 规则：TID = max(read_set_tid, write_set_tid, local_clock) + 1
-		uint64_t max_tid = 0;
-		for (const auto &r: read_set_) {
-			max_tid = std::max(max_tid, r.tid);
-		}
-		for (const auto &w: write_set_) {
-			// 获取当前最新的 TID（此时我们已经持有锁，所以读取是安全的）
-			max_tid = std::max(max_tid, w.header->get_tid());
-		}
+	}
+	// [关键修正] 3. 内存屏障 (Serialization Point)
+	// 确保所有的锁都已经获取成功，且对其他核心可见，之后才能读取读集版本。
+	// Silo 论文强调：Memory fence to ensure all locks are held before validation.
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+	// 4. 计算全局 TID (Phase 2)
+	// Silo 规则：TID = max(read_set_tid, write_set_tid, local_clock) + 1
+	uint64_t max_tid = 0;
+	for (const auto &r: read_set_) {
+		max_tid = std::max(max_tid, r.tid);
+	}
+	for (const auto &w: write_set_) {
+		// 获取当前最新的 TID（此时我们已经持有锁，所以读取是安全的）
+		max_tid = std::max(max_tid, w.header->get_tid());
+	}
 
-		// 在真实 Silo 中，这里还应该包含一个 thread-local 的 monotonic clock
-		// 假设我们维护了一个简单的本地时钟模拟
-		// max_tid = std::max(max_tid, thread_local_epoch_);
+	// 在真实 Silo 中，这里还应该包含一个 thread-local 的 monotonic clock
+	// 假设我们维护了一个简单的本地时钟模拟
+	// max_tid = std::max(max_tid, thread_local_epoch_);
 
-		uint64_t new_tid = max_tid + 1;
-		// 5. 验证读集 (Phase 2)
-		bool validation_passed = true;
-		for (const auto &item: read_set_) {
-			// 读取当前的 raw word
-			// 此时不需要复杂的原子加载，因为有屏障保护，且我们只关心是否被别人修改
-			uint64_t current_word = item.header->get_raw_word();
-			uint64_t current_tid = SILOHeader::extract_tid(current_word);
-			// 验证 A: TID 必须与读取时一致
-			if (current_tid != item.tid) {
-				validation_passed = false;
-				break;
-			}
-			// 验证 B: 记录不能被锁住 (除非是被本事务锁住)
-			if (current_word & SILOHeader::LOCK_BIT) {
-				// 检查是否在写集中 (优化：由于写集已排序，可用 std::binary_search)
-				// 这里为了代码简洁保留线性查找，生产环境应优化
-				bool locked_by_me = false;
-				for (const auto &w: write_set_) {
-					if (w.header == item.header) {
-						locked_by_me = true;
-						break;
-					}
-				}
-				if (!locked_by_me) {
-					validation_passed = false;
+	uint64_t new_tid = max_tid + 1;
+	// 5. 验证读集 (Phase 2)
+	bool validation_passed = true;
+	for (const auto &item: read_set_) {
+		// 读取当前的 raw word
+		// 此时不需要复杂的原子加载，因为有屏障保护，且我们只关心是否被别人修改
+		uint64_t current_word = item.header->get_raw_word();
+		uint64_t current_tid = SILOHeader::extract_tid(current_word);
+		// 验证 A: TID 必须与读取时一致
+		if (current_tid != item.tid) {
+			validation_passed = false;
+			break;
+		}
+		// 验证 B: 记录不能被锁住 (除非是被本事务锁住)
+		if (current_word & SILOHeader::LOCK_BIT) {
+			// 检查是否在写集中 (优化：由于写集已排序，可用 std::binary_search)
+			// 这里为了代码简洁保留线性查找，生产环境应优化
+			bool locked_by_me = false;
+			for (const auto &w: write_set_) {
+				if (w.header == item.header) {
+					locked_by_me = true;
 					break;
 				}
 			}
-		}
-		if (!validation_passed) {
-			unlock_write_set(nullptr);
-			return false;
-		}
-		// 6. 写入并解锁 (Phase 3)
-		for (const auto &item: write_set_) {
-			if (item.type == WriteType::DELETE) {
-				item.header->mark_deleted();
-			} else {
-				// INSERT 或 UPDATE
-				std::memcpy(item.db_data_ptr, item.new_data_ptr, item.data_size);
-				// 确保 Tombstone 被清除 (如果是复用 Slot)
-				item.header->unmark_deleted();
+			if (!locked_by_me) {
+				validation_passed = false;
+				break;
 			}
-
-			// 确保数据写入和 Tombstone 更新在解锁之前完成
-			// unlock_with_new_tid 内部使用了 release 语义，这里是安全的
-			item.header->unlock_with_new_tid(new_tid);
 		}
-		return true;
 	}
+	if (!validation_passed) {
+		unlock_write_set(nullptr);
+		return false;
+	}
+	// 6. 写入并解锁 (Phase 3)
+	for (const auto &item: write_set_) {
+		if (item.type == WriteType::DELETE) {
+			item.header->mark_deleted();
+		} else {
+			// INSERT 或 UPDATE
+			std::memcpy(item.db_data_ptr, item.new_data_ptr, item.data_size);
+			// 确保 Tombstone 被清除 (如果是复用 Slot)
+			item.header->unmark_deleted();
+		}
+
+		// 确保数据写入和 Tombstone 更新在解锁之前完成
+		// unlock_with_new_tid 内部使用了 release 语义，这里是安全的
+		item.header->unlock_with_new_tid(new_tid);
+	}
+	++commits_;
+	return true;
+}

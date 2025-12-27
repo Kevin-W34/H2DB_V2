@@ -27,6 +27,7 @@ public:
 	void abort() override {
 		read_set_.clear();
 		write_set_.clear();
+		++aborts_;
 	}
 
 	// =========================================================

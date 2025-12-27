@@ -15,6 +15,8 @@ public:
 
 	void set_txn_id(const uint64_t txn_id) { txn_id_ = txn_id; }
 	uint64_t get_txn_id() const { return txn_id_; }
+	uint64_t get_commit() const { return commits_; }
+	uint64_t get_abort() const { return aborts_; }
 
 	// ==========================
 	// 事务生命周期接口
@@ -64,6 +66,8 @@ public:
 
 protected:
 	uint64_t txn_id_{0};
+	uint64_t commits_{0};
+	uint64_t aborts_{0};
 };
 
 
