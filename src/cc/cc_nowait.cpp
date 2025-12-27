@@ -153,7 +153,7 @@ RC CC_NOWAIT::delete_impl(void *header_ptr) {
 // =========================================================
 bool CC_NOWAIT::commit() {
 	// 1. 将写集应用到数据库 (Write Phase)
-	for (const auto &item : write_set_) {
+	for (const auto &item: write_set_) {
 		if (item.type == WriteType::DELETE) {
 			item.header->mark_deleted();
 		} else {
@@ -179,5 +179,6 @@ bool CC_NOWAIT::commit() {
 	// 3. 清理
 	access_set_.clear();
 	write_set_.clear();
+	++commits_;
 	return true;
 }
