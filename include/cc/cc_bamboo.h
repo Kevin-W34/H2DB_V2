@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <set>
+#include <oneapi/tbb/concurrent_hash_map.h>
 
 #include "../../data/cc_config.h"
 #include "cc_headers.h"
@@ -87,16 +88,76 @@ private:
 	WriteElement *find_write(BambooHeader *header);
 };
 
+// ----------------------------------------------------------
+// Bamboo Helper: 全局事务状态管理器
+// ----------------------------------------------------------
 class BambooHelper {
 public:
+	enum class TxnStatus {
+		RUNNING,
+		COMMITTED,
+		ABORTED
+	};
+
 	static BambooHelper &GetInstance() {
 		static BambooHelper instance;
 		return instance;
 	}
 
-	bool is_transaction_committed(uint64_t txn_id) { return true; }
+	// 注册新事务 (Running)
+	void register_txn(uint64_t txn_id) {
+		StatusMap::accessor accessor;
+		// 插入或更新
+		if (status_map_.insert(accessor, txn_id)) {
+			accessor->second = TxnStatus::RUNNING;
+		} else {
+			// 如果 ID 被复用（极少见），重置状态
+			accessor->second = TxnStatus::RUNNING;
+		}
+	}
 
-	bool is_transaction_aborted(uint64_t txn_id) { return false; }
+	// 设置事务为已提交
+	void set_commit_status(uint64_t txn_id) {
+		StatusMap::accessor accessor;
+		if (status_map_.find(accessor, txn_id)) {
+			accessor->second = TxnStatus::COMMITTED;
+		}
+	}
+
+	// 设置事务为已中止
+	void set_abort_status(uint64_t txn_id) {
+		StatusMap::accessor accessor;
+		if (status_map_.find(accessor, txn_id)) {
+			accessor->second = TxnStatus::ABORTED;
+		}
+	}
+
+	// 查询是否提交
+	bool is_transaction_committed(uint64_t txn_id) {
+		StatusMap::const_accessor accessor;
+		if (status_map_.find(accessor, txn_id)) {
+			return accessor->second == TxnStatus::COMMITTED;
+		}
+		// 如果未找到，通常意味着事务未开始或已被清理（视 GC 策略而定）
+		// 在当前上下文中，如果依赖一个不存在的事务，可能意味着它已经非常老了，但在 benchmark 中应假设它还在运行或已结束
+		return false;
+	}
+
+	// 查询是否中止
+	bool is_transaction_aborted(uint64_t txn_id) {
+		StatusMap::const_accessor accessor;
+		if (status_map_.find(accessor, txn_id)) {
+			return accessor->second == TxnStatus::ABORTED;
+		}
+		return false;
+	}
+
+	// 可选：提供清理接口（简单实现通常省略 GC）
+	// void gc(uint64_t min_active_txn_id) { ... }
+
+private:
+	using StatusMap = tbb::concurrent_hash_map<uint64_t, TxnStatus>;
+	StatusMap status_map_;
 };
 
 #endif //CC_BAMBOO_H

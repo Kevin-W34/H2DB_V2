@@ -144,7 +144,7 @@ struct BambooHeader {
 	// 布局: [Writer(1b) | Retired(1b) | TxnID(62b)]
 	std::atomic<uint64_t> lock_info{0};
 	std::atomic<bool> tombstone_{false};
-
+	void reset() { tombstone_.store(false, std::memory_order_relaxed); }
 	bool is_deleted() const { return tombstone_.load(std::memory_order_acquire); }
 	void mark_deleted() { tombstone_.store(true, std::memory_order_release); }
 	void unmark_deleted() { tombstone_.store(false, std::memory_order_release); }
