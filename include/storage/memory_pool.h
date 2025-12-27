@@ -22,7 +22,7 @@ public:
 	GlobalMemoryPool &operator=(const GlobalMemoryPool &) = delete;
 
 	// 获取全局单例
-	static GlobalMemoryPool &GetInstance(){
+	static GlobalMemoryPool &GetInstance() {
 		// C++11 Magic Static: 保证线程安全的单例初始化
 		static GlobalMemoryPool instance;
 		return instance;
@@ -77,7 +77,7 @@ private:
 // ==========================================
 class TxnMemoryPool {
 public:
-	static constexpr size_t kDefaultBufferSize = 1024 * 1024;
+	static constexpr size_t kDefaultBufferSize = 5 * 1024 * 1024;
 
 	TxnMemoryPool()
 		: buffer_resource_(std::pmr::new_delete_resource())
@@ -91,7 +91,7 @@ public:
 	~TxnMemoryPool() = default;
 
 	// 获取当前线程的实例
-	static TxnMemoryPool &GetThreadLocalInstance(){
+	static TxnMemoryPool &GetThreadLocalInstance() {
 		static thread_local TxnMemoryPool instance;
 		return instance;
 	}
