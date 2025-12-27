@@ -91,7 +91,7 @@ private:
 	uint32_t batch_size_;
 
 	// Batch 状态
-	std::vector<AriaTransaction> batch_txns_;
+	std::pmr::vector<AriaTransaction> batch_txns_;
 	uint32_t current_txn_idx_ = 0;
 
 	// 指向当前正在执行的事务的读写集的指针 (为了兼容 read_impl 接口)
@@ -127,8 +127,19 @@ public:
 			epoch_++;
 			cv_.notify_all();
 		} else {
+			// uint64_t current_epoch = epoch_;
+			// cv_.wait(lock, [&] { return epoch_ != current_epoch; });
 			uint64_t current_epoch = epoch_;
-			cv_.wait(lock, [&] { return epoch_ != current_epoch; });
+			cv_.wait_for(lock, std::chrono::milliseconds(5), [&] { return epoch_ != current_epoch; });
+			// uint64_t current_epoch = epoch_;
+			// bool success = cv_.wait_for(lock, std::chrono::milliseconds(5), [&] { return epoch_ != current_epoch; });
+			// if (!success) {
+			// 	// 超时处理：打印错误并强制退出
+			// 	fprintf(stderr, "\n[FATAL ERROR] AriaHelper::GlobalBarrier TIMEOUT!\n");
+			// 	fprintf(stderr, "Deadlock detected. Threads arrived: %u / %u\n", arrived_count_, thread_num);
+			// 	fprintf(stderr, "System will force exit now.\n");
+			// 	std::exit(1);
+			// }
 		}
 	}
 

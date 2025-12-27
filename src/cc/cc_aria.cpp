@@ -7,6 +7,8 @@ CC_ARIA::CC_ARIA(uint32_t thread_id, uint32_t thread_num, uint32_t batch_size)
 	  batch_size_(batch_size) {
 	AriaHelper::GetInstance().Register(thread_id, this);
 	// 预留空间，避免频繁 realloc
+	auto *resource = TxnMemoryPool::GetThreadLocalInstance().get_resource();
+	batch_txns_ = std::pmr::vector<AriaTransaction>(resource);
 	batch_txns_.reserve(batch_size);
 }
 
@@ -39,9 +41,6 @@ void CC_ARIA::begin() {
 bool CC_ARIA::commit() {
 	// 1. 检查是否达到 Batch 大小
 	if (batch_txns_.size() < batch_size_) {
-		// Batch 未满，暂不进行真正的提交处理。
-		// 返回 true 让 Worker 以为事务成功，继续执行下一个事务。
-		// 【重要】：此时绝对不能 Reset 内存池！
 		return true;
 	}
 
