@@ -57,11 +57,15 @@ protected:
 				commit = cc_manager_->commit();
 			}
 
-			if (commit) {
-				++stats_.commits;
-			} else {
+			// if (commit) {
+			// 	++stats_.commits;
+			// } else {
+			// 	cc_manager_->abort();
+			// 	++stats_.aborts;
+			// }
+
+			if (!commit) {
 				cc_manager_->abort();
-				++stats_.aborts;
 			}
 		}
 	}
