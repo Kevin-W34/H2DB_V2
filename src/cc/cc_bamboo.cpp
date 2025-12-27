@@ -108,6 +108,7 @@ RC CC_BAMBOO::update_impl(void *header_ptr, void *data_ptr, size_t data_size, co
 
 	// Bamboo 理想情况应是 In-Place Update 配合 Undo Log。
 	// 这里为了适配，我们在 Retire 或 Commit 时刷入数据。
+	retire_impl(header_ptr);
 	return RC::OK;
 }
 
@@ -119,7 +120,7 @@ RC CC_BAMBOO::insert_impl(void *header_ptr, void *data_ptr, size_t data_size, co
 	std::memcpy(local_copy, in_buffer, data_size);
 	write_set_.push_back({header, local_copy, data_ptr, data_size, true, false});
 	access_set_.push_back({header, LockType::WRITE, false});
-
+	retire_impl(header_ptr);
 	return RC::OK;
 }
 
@@ -134,6 +135,7 @@ RC CC_BAMBOO::delete_impl(void *header_ptr) {
 		write_set_.push_back({header, nullptr, nullptr, 0, false, true});
 		access_set_.push_back({header, LockType::WRITE, false});
 	}
+	retire_impl(header_ptr);
 	return RC::OK;
 }
 
@@ -173,7 +175,7 @@ bool CC_BAMBOO::commit() {
 	// 必须等待所有依赖的事务提交
 	for (uint64_t dep_txn_id: commit_dependencies_) {
 		while (true) {
-			auto& helper = BambooHelper::GetInstance();
+			auto &helper = BambooHelper::GetInstance();
 
 			if (helper.is_transaction_aborted(dep_txn_id)) {
 				// 依赖的事务回滚了，我也必须回滚

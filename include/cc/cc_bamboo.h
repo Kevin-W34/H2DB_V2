@@ -25,12 +25,12 @@ public:
 
 	void abort() override;
 
-	// Bamboo 特有接口：提前释放锁
-	// Worker 在完成对某个 Tuple 的所有操作后调用此函数
-	template<typename HeaderPolicy>
-	void retire_row(RowHandle<HeaderPolicy> handle) {
-		retire_impl(handle.header());
-	}
+	// // Bamboo 特有接口：提前释放锁
+	// // Worker 在完成对某个 Tuple 的所有操作后调用此函数
+	// template<typename HeaderPolicy>
+	// void retire_row(RowHandle<HeaderPolicy> handle) {
+	// 	retire_impl(handle.header());
+	// }
 
 	// 标准数据访问接口
 	RC read_impl(void *header_ptr, void *data_ptr, size_t data_size, void *out_buffer) override;

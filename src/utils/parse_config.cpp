@@ -27,7 +27,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	WorkloadConfig config{};
 	config.selected_cc = BAMBOO;
 	config.scale_factor = 1;
-	config.num_threads = 8;
+	config.num_threads = 4;
 	config.duration_seconds = 10;
 	config.benchmark = TPCC;
 	config.use_gpu = false;
