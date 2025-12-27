@@ -104,6 +104,8 @@ private:
 // =========================================================
 class AriaHelper {
 public:
+	enum TableType { READ_TABLE, WRITE_TABLE };
+
 	static AriaHelper &GetInstance() {
 		static AriaHelper instance;
 		return instance;
@@ -112,6 +114,7 @@ public:
 	AriaHelper() {
 		auto resource = GlobalMemoryPool::GetInstance().get_resource();
 		reservation_table_ = std::pmr::unordered_map<void *, std::vector<uint64_t> >(resource);
+		read_reservation_table_ = std::pmr::unordered_map<void *, std::vector<uint64_t> >(resource);
 	}
 
 	void Register(uint32_t thread_id, CC_ARIA *cc) {
@@ -132,42 +135,38 @@ public:
 			epoch_++;
 			cv_.notify_all();
 		} else {
+			// uint64_t current_epoch = epoch_;
+			// cv_.wait(lock, [&] { return epoch_ != current_epoch; });
+
 			uint64_t current_epoch = epoch_;
-			cv_.wait(lock, [&] { return epoch_ != current_epoch; });
-
-			// uint64_t current_epoch = epoch_;
-			// cv_.wait_for(lock, std::chrono::seconds(1), [&] { return epoch_ != current_epoch; });
-
-			// uint64_t current_epoch = epoch_;
-			// bool success = cv_.wait_for(lock, std::chrono::milliseconds(5), [&] { return epoch_ != current_epoch; });
-			// if (!success) {
-			// 	// 超时处理：打印错误并强制退出
-			// 	fprintf(stderr, "\n[FATAL ERROR] AriaHelper::GlobalBarrier TIMEOUT!\n");
-			// 	fprintf(stderr, "Deadlock detected. Threads arrived: %u / %u\n", arrived_count_, thread_num);
-			// 	fprintf(stderr, "System will force exit now.\n");
-			// 	std::exit(1);
-			// }
+			cv_.wait_for(lock, std::chrono::seconds(1), [&] { return epoch_ != current_epoch; });
 		}
 	}
 
 	// --- Reservation Logic ---
 
-	// 记录 Key 被 global_tid 写了
-	// 存储改为 uint64_t 以支持 Batch 内的排序
 	void ReserveWrite(void *key, uint64_t global_tid) {
 		std::lock_guard lock(table_mtx_);
 		reservation_table_[key].push_back(global_tid);
 	}
 
-	// RAW 检查: 是否有更早的事务 (tid < my_tid) 写了这个 key
-	bool HasRAWDependency(void *key, uint64_t my_global_tid) {
-		// Validation 阶段只读，无需锁 (只要 Barrier 保证没人写了)
-		// 实际上 Reserve 阶段和 Validate 阶段中间有 Barrier
-		auto it = reservation_table_.find(key);
-		if (it != reservation_table_.end()) {
-			for (uint64_t writer_tid: it->second) {
-				if (writer_tid < my_global_tid) {
-					return true; // Conflict!
+	// 新增: 读预留
+	void ReserveRead(void *key, uint64_t global_tid) {
+		std::lock_guard lock(table_mtx_);
+		read_reservation_table_[key].push_back(global_tid);
+	}
+
+	// 通用依赖检查: 检查指定 Table 中是否存在 key 的记录，且记录的 TID < my_global_tid
+	bool HasDependency(void *key, uint64_t my_global_tid, TableType type) {
+		auto &table = (type == READ_TABLE) ? read_reservation_table_ : reservation_table_;
+		// 注意: 这里没有加锁，依赖于 Barrier 保证 Phase 2 时表不再变动
+		// 如果并发 Reserve 和 Validate 存在重叠则不安全，但在 Aria 标准流程中 Reserve 和 Validate 之间有 Barrier。
+
+		auto it = table.find(key);
+		if (it != table.end()) {
+			for (uint64_t other_tid: it->second) {
+				if (other_tid < my_global_tid) {
+					return true; // Conflict with an earlier transaction
 				}
 			}
 		}
@@ -178,6 +177,7 @@ public:
 	void ClearReservation() {
 		std::lock_guard lock(table_mtx_);
 		reservation_table_.clear();
+		read_reservation_table_.clear(); // 新增清理
 	}
 
 private:
@@ -190,6 +190,7 @@ private:
 
 	// Reservation Table: Key -> List of Global TIDs (writer)
 	std::pmr::unordered_map<void *, std::vector<uint64_t> > reservation_table_;
+	std::pmr::unordered_map<void *, std::vector<uint64_t> > read_reservation_table_; // 新增
 	std::mutex table_mtx_;
 };
 

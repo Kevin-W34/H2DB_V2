@@ -125,86 +125,74 @@ uint32_t CC_ARIA::ProcessBatch() {
 		for (const auto &w: txn.write_set) {
 			manager.ReserveWrite(w.header, txn.global_tid);
 		}
+		for (void *read_key: txn.read_set) {
+			manager.ReserveRead(read_key, txn.global_tid);
+		}
 	}
 
 	manager.GlobalBarrier(thread_num_);
 
-	// Phase 2: Deterministic Validation (RAW Check)
+	// Phase 2: Deterministic Validation (Rule 2: WAW, RAW, WAR)
 	for (auto &txn: batch_txns_) {
-		bool valid = true;
-		for (void *read_key: txn.read_set) {
-			if (manager.HasRAWDependency(read_key, txn.global_tid)) {
-				valid = false;
+		bool has_waw = false;
+		bool has_raw = false;
+		bool has_war = false;
+
+		// 1. Check WAW: Do I overwrite someone earlier? (My Writes vs Write Table)
+		// 论文规则: if WAW(T, writes) -> Abort
+		for (const auto &w : txn.write_set) {
+			if (manager.HasDependency(w.header, txn.global_tid, AriaHelper::WRITE_TABLE)) {
+				has_waw = true;
 				break;
 			}
 		}
-		txn.committed = valid;
-		if (valid) committed_count++;
+
+		if (has_waw) {
+			txn.committed = false;
+			continue; // Early abort
+		}
+
+		// 2. Check RAW: Do I read something written by someone earlier? (My Reads vs Write Table)
+		for (void *read_key : txn.read_set) {
+			if (manager.HasDependency(read_key, txn.global_tid, AriaHelper::WRITE_TABLE)) {
+				has_raw = true;
+				break;
+			}
+		}
+
+		// 3. Check WAR: Do I overwrite something read by someone earlier? (My Writes vs Read Table)
+		for (const auto &w : txn.write_set) {
+			if (manager.HasDependency(w.header, txn.global_tid, AriaHelper::READ_TABLE)) {
+				has_war = true;
+				break;
+			}
+		}
+
+		// Aria Reordering Rule 2:
+		// Commit if NOT (WAW) AND NOT (RAW AND WAR)
+		// 这里的逻辑变换为：允许 RAW 存在，只要不存在 WAR。
+		// 如果既有 RAW 又有 WAR (形成依赖环)，则必须 Abort。
+		if (has_raw && has_war) {
+			txn.committed = false;
+		} else {
+			txn.committed = true;
+			committed_count++;
+		}
 	}
 
 	manager.GlobalBarrier(thread_num_);
 
-	// Phase 3: Write Phase (With WAW Check)
-	// 规则：只有当没有 GlobalTID 更大 的事务写了同一个 Key，我才写真正的 DB
-	// "更优胜者" 可能是：
-	// 1. 同一线程内，Index 更大的事务
-	// 2. ThreadID 更大的其他线程的事务
-
-	const auto &registry = manager.GetRegistry();
-
-	for (int i = 0; i < batch_txns_.size(); ++i) {
-		auto &txn = batch_txns_[i];
+	// Phase 3: Write Phase
+	// 由于 Phase 2 已经通过 WAW 检查排除了同一 Key 的多重写冲突（只有最早的 TID 能存活），
+	// 这里不再需要复杂的 "Last Writer" 检查，直接写入即可。
+	for (auto &txn: batch_txns_) {
 		if (!txn.committed) continue;
 
-		for (const auto &my_write: txn.write_set) {
-			bool i_am_last_writer = true;
-
-			// Check 1: 同线程内，是否有后面的事务覆盖了我？
-			for (int k = i + 1; k < batch_txns_.size(); ++k) {
-				if (batch_txns_[k].committed) {
-					// 只有 Committed 的才算数
-					for (const auto &future_w: batch_txns_[k].write_set) {
-						if (future_w.header == my_write.header) {
-							i_am_last_writer = false;
-							break;
-						}
-					}
-				}
-				if (!i_am_last_writer) break;
-			}
-			if (!i_am_last_writer) continue; // 本线程后面有人写了，我不写
-
-			// Check 2: 其他线程 (ThreadID > 我)，是否有事务覆盖了我？
-			// 这是一个开销较大的检查，可以通过 ReservationTable 优化 (Reserve 时记录 writer list)
-			// 但为了代码一致性，这里演示逻辑。
-			// 优化提示: 可以在 ReserveWrite 时把 TID 列表存下来，这里直接查 list 即可
-
-			// 简单实现: 扫描 ID > 我的所有线程
-			for (uint32_t other_tid = thread_id_ + 1; other_tid < thread_num_; ++other_tid) {
-				CC_ARIA *other_cc = registry[other_tid];
-				// 必须访问 other_cc 的 batch_txns_，注意线程安全 (Barrier 保证只读)
-				// 这里需要 CC_ARIA 暴露 batch_txns_ 给 friend 或者 public
-				// 假设我们通过某种方式能访问 (在 .h 中可以加 friend class CC_ARIA)
-				// 为简化代码，假设我们能获取:
-				for (const auto &other_txn: other_cc->batch_txns_) {
-					if (other_txn.committed) {
-						for (const auto &ow: other_txn.write_set) {
-							if (ow.header == my_write.header) {
-								i_am_last_writer = false;
-								goto check_done;
-							}
-						}
-					}
-				}
-			}
-
-		check_done:
-			if (i_am_last_writer) {
-				if (my_write.is_delete) {
-					// Logic to delete
-				} else {
-					std::memcpy(my_write.db_data_ptr, my_write.new_data_ptr, my_write.data_size);
-				}
+		for (auto &w: txn.write_set) {
+			if (w.is_delete) {
+				// Delete logic (skip for basic impl)
+			} else {
+				std::memcpy(w.db_data_ptr, w.new_data_ptr, w.data_size);
 			}
 		}
 	}
@@ -218,7 +206,7 @@ uint32_t CC_ARIA::ProcessBatch() {
 
 	manager.GlobalBarrier(thread_num_);
 
-	// Reset local state for next batch
+	// Reset local state
 	batch_txns_.clear();
 	curr_read_set_ptr_ = nullptr;
 	curr_write_set_ptr_ = nullptr;
