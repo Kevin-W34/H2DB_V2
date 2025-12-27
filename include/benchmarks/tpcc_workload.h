@@ -138,8 +138,15 @@ protected:
 		}
 		std::cout << "Total Commits     : " << total_commits << std::endl;
 		std::cout << "Total Aborts      : " << total_aborts << std::endl;
-		std::cout << "Total Throughput  : " << (double) total_commits / config_.duration_seconds << " txns/sec" <<
-				std::endl;
+		// std::cout << "Total Throughput  : " << (double) total_commits / config_.duration_seconds << " txns/sec" <<
+		// 		std::endl;
+		std::cout << "Total Throughput  : "
+			  << std::fixed << std::setprecision(2) // 强制使用定点记法，并保留2位小数
+			  << (double) total_commits / config_.duration_seconds
+			  << " txns/sec" << std::endl;
+		std::cout.unsetf(std::ios_base::fixed);
+		std::cout << std::setprecision(6); // 恢复默认精度
+
 		std::cout << "Statistics for each worker:" << std::endl;
 		for (auto &w: workers_) {
 			w->PrintStats();
