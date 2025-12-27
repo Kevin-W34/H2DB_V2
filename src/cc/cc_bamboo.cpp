@@ -15,6 +15,7 @@ void CC_BAMBOO::begin() {
 	commit_dependencies_.clear();
 
 	// [Bamboo] 注册当前事务状态为 RUNNING
+	txn_id_ = BambooHelper::GetInstance().get_txn_id();
 	BambooHelper::GetInstance().register_txn(txn_id_);
 }
 

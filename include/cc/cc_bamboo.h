@@ -99,6 +99,10 @@ public:
 		ABORTED
 	};
 
+	uint64_t get_txn_id() {
+		return txn_id_.fetch_add(1, std::memory_order_release);
+	}
+
 	static BambooHelper &GetInstance() {
 		static BambooHelper instance;
 		return instance;
@@ -158,6 +162,7 @@ public:
 private:
 	using StatusMap = tbb::concurrent_hash_map<uint64_t, TxnStatus>;
 	StatusMap status_map_;
+	std::atomic<uint64_t> txn_id_{0};
 };
 
 #endif //CC_BAMBOO_H
