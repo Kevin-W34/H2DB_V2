@@ -82,6 +82,7 @@ public:
 private:
 	uint32_t thread_id_;
 	uint32_t thread_num_;
+	uint32_t batch_size_;
 
 	// Batch 状态
 	std::vector<AriaTransaction> batch_txns_;

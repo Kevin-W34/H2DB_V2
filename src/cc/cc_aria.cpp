@@ -1,7 +1,10 @@
 #include "cc_aria.h"
 
 CC_ARIA::CC_ARIA(uint32_t thread_id, uint32_t thread_num, uint32_t batch_size)
-	: CCManager(), thread_id_(thread_id), thread_num_(thread_num) {
+	: CCManager(),
+	  thread_id_(thread_id),
+	  thread_num_(thread_num),
+	  batch_size_(batch_size) {
 	AriaHelper::GetInstance().Register(thread_id, this);
 	// 预留空间，避免频繁 realloc
 	batch_txns_.reserve(batch_size);
@@ -36,6 +39,7 @@ void CC_ARIA::begin() {
 bool CC_ARIA::commit() {
 	auto commit = ProcessBatch();
 	commits_ += commit;
+	aborts_ += batch_size_ - commit;
 	return false;
 }
 
