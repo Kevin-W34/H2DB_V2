@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef H2DB_V2_CC_ARIA_H
-#define H2DB_V2_CC_ARIA_H
+#ifndef CC_ARIA_H
+#define CC_ARIA_H
 
 
 #include <vector>
@@ -113,8 +113,8 @@ public:
 
 	AriaHelper() {
 		auto resource = GlobalMemoryPool::GetInstance().get_resource();
-		reservation_table_ = std::pmr::unordered_map<void *, std::pmr::vector<uint64_t> >(resource);
-		read_reservation_table_ = std::pmr::unordered_map<void *, std::pmr::vector<uint64_t> >(resource);
+		reservation_table_ = std::pmr::unordered_map<void *, uint64_t >(resource);
+		read_reservation_table_ = std::pmr::unordered_map<void *, uint64_t >(resource);
 		registry_ = std::pmr::vector<CC_ARIA *>(resource);
 	}
 
@@ -148,27 +148,41 @@ public:
 
 	void ReserveWrite(void *key, uint64_t global_tid) {
 		std::lock_guard lock(table_mtx_);
-		reservation_table_[key].push_back(global_tid);
+		// 查找该 Key 是否已被预留
+		auto it = reservation_table_.find(key);
+		if (it == reservation_table_.end()) {
+			// 首次预留，直接插入
+			reservation_table_.emplace(key, global_tid);
+		} else {
+			// 冲突预留，仅保留最小的 TID
+			if (global_tid < it->second) {
+				it->second = global_tid;
+			}
+		}
 	}
 
-	// 新增: 读预留
 	void ReserveRead(void *key, uint64_t global_tid) {
 		std::lock_guard lock(table_mtx_);
-		read_reservation_table_[key].push_back(global_tid);
+		auto it = read_reservation_table_.find(key);
+		if (it == read_reservation_table_.end()) {
+			read_reservation_table_.emplace(key, global_tid);
+		} else {
+			if (global_tid < it->second) {
+				it->second = global_tid;
+			}
+		}
 	}
 
-	// 通用依赖检查: 检查指定 Table 中是否存在 key 的记录，且记录的 TID < my_global_tid
+	// 通用依赖检查: 检查指定 Table 中是否存在 key 的记录，且记录的 min_TID < my_global_tid
 	bool HasDependency(void *key, uint64_t my_global_tid, TableType type) {
 		auto &table = (type == READ_TABLE) ? read_reservation_table_ : reservation_table_;
 		// 注意: 这里没有加锁，依赖于 Barrier 保证 Phase 2 时表不再变动
-		// 如果并发 Reserve 和 Validate 存在重叠则不安全，但在 Aria 标准流程中 Reserve 和 Validate 之间有 Barrier。
 
 		auto it = table.find(key);
 		if (it != table.end()) {
-			for (uint64_t other_tid: it->second) {
-				if (other_tid < my_global_tid) {
-					return true; // Conflict with an earlier transaction
-				}
+			// 如果记录的最小 TID 小于我的 TID，说明有一个更早的事务操作了该 Key，构成冲突
+			if (it->second < my_global_tid) {
+				return true;
 			}
 		}
 		return false;
@@ -190,9 +204,9 @@ private:
 	uint64_t epoch_{0};
 
 	// Reservation Table: Key -> List of Global TIDs (writer)
-	std::pmr::unordered_map<void *, std::pmr::vector<uint64_t> > reservation_table_;
-	std::pmr::unordered_map<void *, std::pmr::vector<uint64_t> > read_reservation_table_; // 新增
+	std::pmr::unordered_map<void *, uint64_t > reservation_table_;
+	std::pmr::unordered_map<void *, uint64_t > read_reservation_table_; // 新增
 	std::mutex table_mtx_;
 };
 
-#endif //H2DB_V2_CC_ARIA_H
+#endif //CC_ARIA_H
