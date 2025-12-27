@@ -130,7 +130,7 @@ public:
 			// uint64_t current_epoch = epoch_;
 			// cv_.wait(lock, [&] { return epoch_ != current_epoch; });
 			uint64_t current_epoch = epoch_;
-			cv_.wait_for(lock, std::chrono::milliseconds(5), [&] { return epoch_ != current_epoch; });
+			cv_.wait_for(lock, std::chrono::seconds(1), [&] { return epoch_ != current_epoch; });
 			// uint64_t current_epoch = epoch_;
 			// bool success = cv_.wait_for(lock, std::chrono::milliseconds(5), [&] { return epoch_ != current_epoch; });
 			// if (!success) {
