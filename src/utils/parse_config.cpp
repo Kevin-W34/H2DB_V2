@@ -25,13 +25,13 @@ void print_help() {
 WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
-	config.selected_cc = BAMBOO;
-	config.scale_factor = 1;
+	config.selected_cc = ARIA;
+	config.scale_factor = 16;
 	config.num_threads = 4;
 	config.duration_seconds = 10;
 	config.benchmark = TPCC;
 	config.use_gpu = false;
-	config.batch_size = 6;
+	config.batch_size = 8;
 	config.txn_rate = 0.5;
 	config.txn_dist = 0.9;
 	config.read_ratio = 0.5;
