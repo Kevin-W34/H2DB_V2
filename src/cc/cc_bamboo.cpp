@@ -177,7 +177,7 @@ bool CC_BAMBOO::commit() {
 
 			if (helper.is_transaction_aborted(dep_txn_id)) {
 				// 依赖的事务回滚了，我也必须回滚
-				abort();
+				// abort();
 				return false;
 			}
 			if (helper.is_transaction_committed(dep_txn_id)) {
