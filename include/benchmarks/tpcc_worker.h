@@ -40,7 +40,7 @@ protected:
 	void RunBenchmark() override {
 		while (running_.load(std::memory_order_acquire)) {
 			// 1. 事务开始前重置内存池
-			ResetMemoryPool();
+			// ResetMemoryPool();
 
 			// 2. 生成随机事务类型
 			const auto txn_type = rng_.Uniform(1, 100);
@@ -61,6 +61,10 @@ protected:
 
 			if (!commit) {
 				cc_manager_->abort();
+			}
+
+			if (cc_manager_->should_reset_memory()) {
+				ResetMemoryPool();
 			}
 		}
 	}

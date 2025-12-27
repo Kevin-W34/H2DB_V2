@@ -37,10 +37,24 @@ void CC_ARIA::begin() {
 }
 
 bool CC_ARIA::commit() {
-	auto commit = ProcessBatch();
-	commits_ += commit;
-	aborts_ += batch_size_ - commit;
-	return false;
+	// 1. 检查是否达到 Batch 大小
+	if (batch_txns_.size() < batch_size_) {
+		// Batch 未满，暂不进行真正的提交处理。
+		// 返回 true 让 Worker 以为事务成功，继续执行下一个事务。
+		// 【重要】：此时绝对不能 Reset 内存池！
+		return true;
+	}
+
+	// 2. Batch 已满，触发 Aria 核心协议
+	uint32_t committed_cnt = ProcessBatch();
+
+	// 更新统计信息 (注意：这里是一次性更新整个 Batch 的统计)
+	commits_ += committed_cnt;
+	aborts_ += batch_size_ - committed_cnt;
+
+	// 返回 true/false 此时对 Worker 来说意义变得模糊，
+	// 因为这代表了一批事务的结果。通常返回 true 让循环继续即可。
+	return true;
 }
 
 // --- Read/Write Impl: 使用 curr_ 指针 ---

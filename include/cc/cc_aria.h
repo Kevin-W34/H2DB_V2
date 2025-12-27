@@ -16,7 +16,13 @@
 class CC_ARIA : public CCManager {
 public:
 	CC_ARIA(uint32_t thread_id, uint32_t thread_num, uint32_t batch_size);
+
 	~CC_ARIA() override = default;
+
+	bool should_reset_memory() override {
+		// 只有当当前 batch 为空（说明刚刚处理完 ProcessBatch 并清空了队列）时，才允许重置内存
+		return batch_txns_.empty();
+	}
 
 	// --- 标准 CCManager 接口 ---
 

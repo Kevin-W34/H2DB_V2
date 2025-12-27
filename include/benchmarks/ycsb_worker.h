@@ -44,7 +44,7 @@ protected:
 	void RunBenchmark() override {
 		while (running_.load(std::memory_order_acquire)) {
 			// 1. 事务开始前重置内存池
-			ResetMemoryPool();
+			// ResetMemoryPool();
 
 			// 2. 生成随机事务类型
 			bool commit = false;
@@ -57,15 +57,12 @@ protected:
 				commit = cc_manager_->commit();
 			}
 
-			// if (commit) {
-			// 	++stats_.commits;
-			// } else {
-			// 	cc_manager_->abort();
-			// 	++stats_.aborts;
-			// }
-
 			if (!commit) {
 				cc_manager_->abort();
+			}
+
+			if (cc_manager_->should_reset_memory()) {
+				ResetMemoryPool();
 			}
 		}
 	}

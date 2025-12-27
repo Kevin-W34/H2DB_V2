@@ -17,6 +17,7 @@ public:
 	uint64_t get_txn_id() const { return txn_id_; }
 	uint64_t get_commit() const { return commits_; }
 	uint64_t get_abort() const { return aborts_; }
+	virtual bool should_reset_memory() { return true; }
 
 	// ==========================
 	// 事务生命周期接口
