@@ -140,7 +140,7 @@ struct alignas(16) ARIAHeader {
 	void set_raw(uint64_t new_val) { _metadata.store(new_val, std::memory_order_release); }
 };
 
-struct BAMBOOHeader {
+struct BambooHeader {
 	// 布局: [Writer(1b) | Retired(1b) | TxnID(62b)]
 	std::atomic<uint64_t> lock_info{0};
 	std::atomic<bool> tombstone_{false};

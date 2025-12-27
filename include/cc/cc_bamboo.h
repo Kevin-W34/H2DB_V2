@@ -51,13 +51,13 @@ private:
 	enum class LockType { READ, WRITE };
 
 	struct AccessElement {
-		BAMBOOHeader *header;
+		BambooHeader *header;
 		LockType type;
 		bool is_retired; // 本地记录是否已经 retire
 	};
 
 	struct WriteElement {
-		BAMBOOHeader *header;
+		BambooHeader *header;
 		void *new_data_ptr;
 		void *db_data_ptr;
 		size_t data_size;
@@ -74,17 +74,17 @@ private:
 	std::pmr::set<uint64_t> commit_dependencies_;
 
 	// 辅助函数
-	bool try_lock_read(BAMBOOHeader *header);
+	bool try_lock_read(BambooHeader *header);
 
-	bool try_lock_write(BAMBOOHeader *header);
+	bool try_lock_write(BambooHeader *header);
 
 	void release_all_locks();
 
 	// 检查 AccessSet
-	AccessElement *find_lock(BAMBOOHeader *header);
+	AccessElement *find_lock(BambooHeader *header);
 
 	// 检查 WriteSet
-	WriteElement *find_write(BAMBOOHeader *header);
+	WriteElement *find_write(BambooHeader *header);
 };
 
 class BambooHelper {

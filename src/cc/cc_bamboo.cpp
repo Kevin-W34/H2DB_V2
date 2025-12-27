@@ -26,7 +26,7 @@ void CC_BAMBOO::abort() {
 // 读操作：核心在于处理 Retire 状态
 // -------------------------------------------------------
 RC CC_BAMBOO::read_impl(void *header_ptr, void *data_ptr, size_t data_size, void *out_buffer) {
-	auto *header = static_cast<BAMBOOHeader *>(header_ptr);
+	auto *header = static_cast<BambooHeader *>(header_ptr);
 
 	// 1. Read-Your-Own-Writes
 	if (auto *w_elem = find_write(header)) {
@@ -85,7 +85,7 @@ RC CC_BAMBOO::read_impl(void *header_ptr, void *data_ptr, size_t data_size, void
 // 写操作
 // -------------------------------------------------------
 RC CC_BAMBOO::update_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) {
-	auto *header = static_cast<BAMBOOHeader *>(header_ptr);
+	auto *header = static_cast<BambooHeader *>(header_ptr);
 
 	// 1. 获取写锁
 	// Bamboo 写锁必须是排他的
@@ -127,7 +127,7 @@ RC CC_BAMBOO::update_impl(void *header_ptr, void *data_ptr, size_t data_size, co
 }
 
 RC CC_BAMBOO::insert_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) {
-	auto *header = static_cast<BAMBOOHeader *>(header_ptr);
+	auto *header = static_cast<BambooHeader *>(header_ptr);
 	if (!try_lock_write(header)) return RC::ABORT;
 
 	// Insert 逻辑同 Update
@@ -140,7 +140,7 @@ RC CC_BAMBOO::insert_impl(void *header_ptr, void *data_ptr, size_t data_size, co
 }
 
 RC CC_BAMBOO::delete_impl(void *header_ptr) {
-	auto *header = static_cast<BAMBOOHeader *>(header_ptr);
+	auto *header = static_cast<BambooHeader *>(header_ptr);
 	if (!try_lock_write(header)) return RC::ABORT;
 
 	WriteElement *w_elem = find_write(header);
@@ -157,7 +157,7 @@ RC CC_BAMBOO::delete_impl(void *header_ptr) {
 // Bamboo 特有：Retire
 // -------------------------------------------------------
 void CC_BAMBOO::retire_impl(void *header_ptr) {
-	auto *header = static_cast<BAMBOOHeader *>(header_ptr);
+	auto *header = static_cast<BambooHeader *>(header_ptr);
 
 	// 找到我们持有的锁
 	AccessElement *elem = find_lock(header);
@@ -237,7 +237,7 @@ bool CC_BAMBOO::commit() {
 // -------------------------------------------------------
 // 辅助与锁操作实现
 // -------------------------------------------------------
-bool CC_BAMBOO::try_lock_write(BAMBOOHeader *header) {
+bool CC_BAMBOO::try_lock_write(BambooHeader *header) {
 	uint64_t expected = header->lock_info.load(std::memory_order_relaxed);
 
 	// 如果是我自己持有的，返回 true
@@ -262,14 +262,14 @@ void CC_BAMBOO::release_all_locks() {
 }
 
 // Helper 查找函数
-CC_BAMBOO::AccessElement *CC_BAMBOO::find_lock(BAMBOOHeader *header) {
+CC_BAMBOO::AccessElement *CC_BAMBOO::find_lock(BambooHeader *header) {
 	for (auto &elem: access_set_) {
 		if (elem.header == header) return &elem;
 	}
 	return nullptr;
 }
 
-CC_BAMBOO::WriteElement *CC_BAMBOO::find_write(BAMBOOHeader *header) {
+CC_BAMBOO::WriteElement *CC_BAMBOO::find_write(BambooHeader *header) {
 	for (auto &elem: write_set_) {
 		if (elem.header == header) return &elem;
 	}

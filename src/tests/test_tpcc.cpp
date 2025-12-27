@@ -24,7 +24,8 @@ void test_tpcc(const WorkloadConfig &config) {
 				run_cpu_tpcc<ARIAHeader>(config);
 				std::cout << "CC Mode is ARIA" << std::endl;
 			} else if (config.selected_cc == BAMBOO) {
-				std::cout << "BAMBOO not supported yet" << std::endl;
+				run_cpu_tpcc<BambooHeader>(config);
+				// std::cout << "BAMBOO not supported yet" << std::endl;
 			} else if (config.selected_cc == TICTOC) {
 				std::cout << "TICTOC not supported yet" << std::endl;
 			} else if (config.selected_cc == WAIT_DIE) {
