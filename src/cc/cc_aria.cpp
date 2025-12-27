@@ -201,7 +201,6 @@ uint32_t CC_ARIA::ProcessBatch() {
 	manager.GlobalBarrier(thread_num_);
 
 	if (thread_id_ == 0) {
-		// manager.ClearReservation(thread_id_, thread_num_);
 		manager.ClearReservation();
 	}
 
