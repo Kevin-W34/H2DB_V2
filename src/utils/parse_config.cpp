@@ -31,7 +31,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	config.duration_seconds = 10;
 	config.benchmark = TPCC;
 	config.use_gpu = false;
-	config.batch_size = 4;
+	config.batch_size = 8;
 	config.txn_rate = 0.5;
 	config.txn_dist = 0.9;
 	config.read_ratio = 0.5;

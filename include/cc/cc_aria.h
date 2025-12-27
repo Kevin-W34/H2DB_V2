@@ -113,8 +113,8 @@ public:
 
 	AriaHelper() {
 		auto resource = GlobalMemoryPool::GetInstance().get_resource();
-		reservation_table_ = std::pmr::unordered_map<void *, uint64_t >(resource);
-		read_reservation_table_ = std::pmr::unordered_map<void *, uint64_t >(resource);
+		reservation_table_ = std::pmr::unordered_map<void *, uint64_t>(resource);
+		read_reservation_table_ = std::pmr::unordered_map<void *, uint64_t>(resource);
 		registry_ = std::pmr::vector<CC_ARIA *>(resource);
 	}
 
@@ -175,7 +175,7 @@ public:
 
 	// 通用依赖检查: 检查指定 Table 中是否存在 key 的记录，且记录的 min_TID < my_global_tid
 	bool HasDependency(void *key, uint64_t my_global_tid, TableType type) {
-		auto &table = (type == READ_TABLE) ? read_reservation_table_ : reservation_table_;
+		auto &table = type == READ_TABLE ? read_reservation_table_ : reservation_table_;
 		// 注意: 这里没有加锁，依赖于 Barrier 保证 Phase 2 时表不再变动
 
 		auto it = table.find(key);
@@ -204,8 +204,8 @@ private:
 	uint64_t epoch_{0};
 
 	// Reservation Table: Key -> List of Global TIDs (writer)
-	std::pmr::unordered_map<void *, uint64_t > reservation_table_;
-	std::pmr::unordered_map<void *, uint64_t > read_reservation_table_; // 新增
+	std::pmr::unordered_map<void *, uint64_t> reservation_table_;
+	std::pmr::unordered_map<void *, uint64_t> read_reservation_table_; // 新增
 	std::mutex table_mtx_;
 };
 
