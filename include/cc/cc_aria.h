@@ -109,6 +109,11 @@ public:
 		return instance;
 	}
 
+	AriaHelper() {
+		auto resource = GlobalMemoryPool::GetInstance().get_resource();
+		reservation_table_ = std::pmr::unordered_map<void *, std::vector<uint64_t> >(resource);
+	}
+
 	void Register(uint32_t thread_id, CC_ARIA *cc) {
 		std::lock_guard lock(mtx_);
 		if (registry_.size() <= thread_id) {
@@ -127,10 +132,12 @@ public:
 			epoch_++;
 			cv_.notify_all();
 		} else {
-			// uint64_t current_epoch = epoch_;
-			// cv_.wait(lock, [&] { return epoch_ != current_epoch; });
 			uint64_t current_epoch = epoch_;
-			cv_.wait_for(lock, std::chrono::seconds(1), [&] { return epoch_ != current_epoch; });
+			cv_.wait(lock, [&] { return epoch_ != current_epoch; });
+
+			// uint64_t current_epoch = epoch_;
+			// cv_.wait_for(lock, std::chrono::seconds(1), [&] { return epoch_ != current_epoch; });
+
 			// uint64_t current_epoch = epoch_;
 			// bool success = cv_.wait_for(lock, std::chrono::milliseconds(5), [&] { return epoch_ != current_epoch; });
 			// if (!success) {
@@ -182,7 +189,7 @@ private:
 	uint64_t epoch_{0};
 
 	// Reservation Table: Key -> List of Global TIDs (writer)
-	std::unordered_map<void *, std::vector<uint64_t> > reservation_table_;
+	std::pmr::unordered_map<void *, std::vector<uint64_t> > reservation_table_;
 	std::mutex table_mtx_;
 };
 
