@@ -23,9 +23,11 @@ void test_ycsb(const WorkloadConfig &config) {
 				run_cpu_ycsb<ARIAHeader>(config);
 				std::cout << "CC Mode is ARIA" << std::endl;
 			} else if (config.selected_cc == BAMBOO) {
-				std::cout << "BAMBOO not supported yet" << std::endl;
+				run_cpu_ycsb<BambooHeader>(config);
+				std::cout << "CC Mode is BAMBOO" << std::endl;
 			} else if (config.selected_cc == TICTOC) {
-				std::cout << "TICTOC not supported yet" << std::endl;
+				run_cpu_ycsb<TICTOCHeader>(config);
+				std::cout << "CC Mode is TICTOC" << std::endl;
 			} else if (config.selected_cc == WAIT_DIE) {
 				std::cout << "WAIT_DIE not supported yet" << std::endl;
 			} else if (config.selected_cc == NO_WAIT) {

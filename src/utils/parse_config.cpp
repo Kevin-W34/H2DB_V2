@@ -25,7 +25,7 @@ void print_help() {
 WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
-	config.selected_cc = BAMBOO;
+	config.selected_cc = TICTOC;
 	config.scale_factor = 1;
 	config.num_threads = 4;
 	config.duration_seconds = 10;
