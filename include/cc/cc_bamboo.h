@@ -18,73 +18,53 @@ class CC_BAMBOO : public CCManager {
 public:
 	CC_BAMBOO();
 
-	// 事务接口
 	void begin() override;
-
 	bool commit() override;
-
 	void abort() override;
 
-	// // Bamboo 特有接口：提前释放锁
-	// // Worker 在完成对某个 Tuple 的所有操作后调用此函数
-	// template<typename HeaderPolicy>
-	// void retire_row(RowHandle<HeaderPolicy> handle) {
-	// 	retire_impl(handle.header());
-	// }
-
-	// 标准数据访问接口
 	RC read_impl(void *header_ptr, void *data_ptr, size_t data_size, void *out_buffer) override;
-
 	RC update_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) override;
-
 	RC insert_impl(void *header_ptr, void *data_ptr, size_t data_size, const void *in_buffer) override;
-
 	RC delete_impl(void *header_ptr) override;
 
 private:
 	void retire_impl(void *header_ptr);
 
-	// 锁状态位掩码
+	// 锁状态定义
 	static constexpr uint64_t WRITER_BIT = 1ULL << 63;
 	static constexpr uint64_t RETIRED_BIT = 1ULL << 62;
 	static constexpr uint64_t TXN_ID_MASK = ~(WRITER_BIT | RETIRED_BIT);
+
+	// 自旋配置
+	static constexpr int SPIN_LIMIT = 1000;
 
 	enum class LockType { READ, WRITE };
 
 	struct AccessElement {
 		BambooHeader *header;
 		LockType type;
-		bool is_retired; // 本地记录是否已经 retire
+		bool is_retired;
 	};
 
 	struct WriteElement {
 		BambooHeader *header;
-		void *new_data_ptr;
-		void *db_data_ptr;
+		void *new_data_ptr;     // 事务本地的新数据
+		void *db_data_ptr;      // 指向全局数据库数据的指针
+		void *old_data_ptr;     // [New] 用于 Undo Log 的旧数据备份
 		size_t data_size;
 		bool is_insert;
 		bool is_delete;
+		bool is_applied;        // [New] 标记该修改是否已经由 Retire 写入了全局 DB
 	};
 
-	// 内存池容器
 	std::pmr::vector<AccessElement> access_set_;
 	std::pmr::vector<WriteElement> write_set_;
-
-	// 提交依赖集合：记录我读取了哪些未提交事务的脏数据
-	// 必须等待这些 txn_id 提交后，我才能提交
 	std::pmr::set<uint64_t> commit_dependencies_;
 
-	// 辅助函数
-	bool try_lock_read(BambooHeader *header);
-
 	bool try_lock_write(BambooHeader *header);
-
 	void release_all_locks();
 
-	// 检查 AccessSet
 	AccessElement *find_lock(BambooHeader *header);
-
-	// 检查 WriteSet
 	WriteElement *find_write(BambooHeader *header);
 };
 
