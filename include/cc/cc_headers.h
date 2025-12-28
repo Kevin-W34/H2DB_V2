@@ -178,6 +178,72 @@ struct alignas(16) NOWAITHeader {
 	}
 };
 
+// ==========================================
+// TICTOC Header
+// ==========================================
+struct alignas(16) TICTOCHeader {
+	// wts_ 包含 Lock Bit (最高位) 和 Write Timestamp
+	std::atomic<uint64_t> wts_{0};
+	// rts_ 存储 Read Timestamp
+	std::atomic<uint64_t> rts_{0};
+	std::atomic<bool> tombstone_{false};
+
+	static constexpr uint64_t LOCK_BIT = 1ULL << 63;
+	static constexpr uint64_t INITIAL_WTS = 0;
+
+	TICTOCHeader() : wts_(INITIAL_WTS), rts_(INITIAL_WTS) {}
+
+	void reset() {
+		wts_.store(INITIAL_WTS, std::memory_order_relaxed);
+		rts_.store(INITIAL_WTS, std::memory_order_relaxed);
+		tombstone_.store(false, std::memory_order_relaxed);
+	}
+
+	// === WTS & Lock 操作 ===
+	uint64_t get_raw_wts() const {
+		return wts_.load(std::memory_order_acquire);
+	}
+
+	static uint64_t extract_wts(uint64_t raw) {
+		return raw & (~LOCK_BIT);
+	}
+
+	uint64_t get_wts() const {
+		return extract_wts(get_raw_wts());
+	}
+
+	bool try_lock() {
+		uint64_t old_v = wts_.load(std::memory_order_relaxed);
+		if (old_v & LOCK_BIT) return false;
+		return wts_.compare_exchange_strong(old_v, old_v | LOCK_BIT, std::memory_order_acq_rel);
+	}
+
+	void unlock(uint64_t new_wts) {
+		// 解锁并更新 WTS
+		wts_.store(new_wts, std::memory_order_release);
+	}
+
+	// === RTS 操作 ===
+	uint64_t get_rts() const {
+		return rts_.load(std::memory_order_acquire);
+	}
+
+	void update_rts(uint64_t new_rts) {
+		uint64_t old_rts = rts_.load(std::memory_order_relaxed);
+		while (old_rts < new_rts) {
+			if (rts_.compare_exchange_weak(old_rts, new_rts, std::memory_order_release, std::memory_order_relaxed)) {
+				break;
+			}
+			// CAS 失败会自动更新 old_rts
+		}
+	}
+
+	// === Tombstone 操作 ===
+	void mark_deleted() { tombstone_.store(true, std::memory_order_release); }
+	void unmark_deleted() { tombstone_.store(false, std::memory_order_release); }
+	bool is_deleted() const { return tombstone_.load(std::memory_order_acquire); }
+};
+
 struct alignas(16) LTPGHeader {
 	// 使用 atomic 保证标记操作的线程可见性
 	std::atomic<bool> tombstone_{false};

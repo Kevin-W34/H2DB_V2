@@ -100,124 +100,13 @@ private:
 	std::pmr::vector<WriteElement> *curr_write_set_ptr_ = nullptr;
 };
 
-// =========================================================
-// AriaHelper (单例/协调器)
-// =========================================================
-
-// class AriaHelper {
-// public:
-// 	enum TableType { READ_TABLE, WRITE_TABLE };
-//
-// 	static AriaHelper &GetInstance() {
-// 		static AriaHelper instance;
-// 		return instance;
-// 	}
-//
-// 	AriaHelper() {
-// 		auto resource = GlobalMemoryPool::GetInstance().get_resource();
-// 		reservation_table_ = std::pmr::unordered_map<void *, uint64_t>(resource);
-// 		read_reservation_table_ = std::pmr::unordered_map<void *, uint64_t>(resource);
-// 		registry_ = std::pmr::vector<CC_ARIA *>(resource);
-// 	}
-//
-// 	void Register(uint32_t thread_id, CC_ARIA *cc) {
-// 		std::lock_guard lock(mtx_);
-// 		if (registry_.size() <= thread_id) {
-// 			registry_.resize(thread_id + 1);
-// 		}
-// 		registry_[thread_id] = cc;
-// 	}
-//
-// 	const std::pmr::vector<CC_ARIA *> &GetRegistry() const { return registry_; }
-//
-// 	void GlobalBarrier(uint32_t thread_num) {
-// 		std::unique_lock lock(mtx_);
-// 		arrived_count_++;
-// 		if (arrived_count_ == thread_num) {
-// 			arrived_count_ = 0;
-// 			epoch_++;
-// 			cv_.notify_all();
-// 		} else {
-// 			// uint64_t current_epoch = epoch_;
-// 			// cv_.wait(lock, [&] { return epoch_ != current_epoch; });
-//
-// 			uint64_t current_epoch = epoch_;
-// 			cv_.wait_for(lock, std::chrono::seconds(1), [&] { return epoch_ != current_epoch; });
-// 		}
-// 	}
-//
-// 	// --- Reservation Logic ---
-//
-// 	void ReserveWrite(void *key, uint64_t global_tid) {
-// 		std::lock_guard lock(table_mtx_);
-// 		// 查找该 Key 是否已被预留
-// 		auto it = reservation_table_.find(key);
-// 		if (it == reservation_table_.end()) {
-// 			// 首次预留，直接插入
-// 			reservation_table_.emplace(key, global_tid);
-// 		} else {
-// 			// 冲突预留，仅保留最小的 TID
-// 			if (global_tid < it->second) {
-// 				it->second = global_tid;
-// 			}
-// 		}
-// 	}
-//
-// 	void ReserveRead(void *key, uint64_t global_tid) {
-// 		std::lock_guard lock(table_mtx_);
-// 		auto it = read_reservation_table_.find(key);
-// 		if (it == read_reservation_table_.end()) {
-// 			read_reservation_table_.emplace(key, global_tid);
-// 		} else {
-// 			if (global_tid < it->second) {
-// 				it->second = global_tid;
-// 			}
-// 		}
-// 	}
-//
-// 	// 通用依赖检查: 检查指定 Table 中是否存在 key 的记录，且记录的 min_TID < my_global_tid
-// 	bool HasDependency(void *key, uint64_t my_global_tid, TableType type) {
-// 		auto &table = type == READ_TABLE ? read_reservation_table_ : reservation_table_;
-// 		// 注意: 这里没有加锁，依赖于 Barrier 保证 Phase 2 时表不再变动
-//
-// 		auto it = table.find(key);
-// 		if (it != table.end()) {
-// 			// 如果记录的最小 TID 小于我的 TID，说明有一个更早的事务操作了该 Key，构成冲突
-// 			if (it->second < my_global_tid) {
-// 				return true;
-// 			}
-// 		}
-// 		return false;
-// 	}
-//
-// 	// 清理表 (由 Master 线程调用)
-// 	void ClearReservation() {
-// 		std::lock_guard lock(table_mtx_);
-// 		reservation_table_.clear();
-// 		read_reservation_table_.clear(); // 新增清理
-// 	}
-//
-// private:
-// 	std::pmr::vector<CC_ARIA *> registry_;
-//
-// 	std::mutex mtx_;
-// 	std::condition_variable cv_;
-// 	uint32_t arrived_count_{0};
-// 	uint64_t epoch_{0};
-//
-// 	// Reservation Table: Key -> List of Global TIDs (writer)
-// 	std::pmr::unordered_map<void *, uint64_t> reservation_table_;
-// 	std::pmr::unordered_map<void *, uint64_t> read_reservation_table_; // 新增
-// 	std::mutex table_mtx_;
-// };
-
 class AriaHelper {
 public:
 	enum TableType { READ_TABLE, WRITE_TABLE };
 
-    // 定义 TBB Map 类型
-    // Key: void* (Record Address), Value: uint64_t (TID)
-    using ReservationMap = tbb::concurrent_hash_map<void *, uint64_t>;
+	// 定义 TBB Map 类型
+	// Key: void* (Record Address), Value: uint64_t (TID)
+	using ReservationMap = tbb::concurrent_hash_map<void *, uint64_t>;
 
 	static AriaHelper &GetInstance() {
 		static AriaHelper instance;
@@ -226,11 +115,11 @@ public:
 
 	AriaHelper() {
 		auto resource = GlobalMemoryPool::GetInstance().get_resource();
-        // Registry 依然使用 PMR vector
+		// Registry 依然使用 PMR vector
 		registry_ = std::pmr::vector<CC_ARIA *>(resource);
 
-        // TBB map 使用默认的 tbb_allocator，通常比 pmr 更适合并发动态扩容
-        // 构造函数不需要传递 resource
+		// TBB map 使用默认的 tbb_allocator，通常比 pmr 更适合并发动态扩容
+		// 构造函数不需要传递 resource
 	}
 
 	void Register(uint32_t thread_id, CC_ARIA *cc) {
@@ -252,7 +141,7 @@ public:
 			cv_.notify_all();
 		} else {
 			uint64_t current_epoch = epoch_;
-            // 使用 wait 避免虚假唤醒和超时问题
+			// 使用 wait 避免虚假唤醒和超时问题
 			cv_.wait(lock, [&] { return epoch_ != current_epoch; });
 		}
 	}
@@ -260,41 +149,41 @@ public:
 	// --- Reservation Logic (基于 TBB) ---
 
 	void ReserveWrite(void *key, uint64_t global_tid) {
-        // 使用 accessor 获取写锁 (Bucket Lock)
-        ReservationMap::accessor a;
+		// 使用 accessor 获取写锁 (Bucket Lock)
+		ReservationMap::accessor a;
 
-        // insert 返回 true 表示插入了新元素，返回 false 表示 Key 已存在
-        if (reservation_table_.insert(a, key)) {
-            // 新插入的元素，直接赋值
-            a->second = global_tid;
-        } else {
-            // Key 已存在，检查是否需要更新为更小的 TID
-            if (global_tid < a->second) {
-                a->second = global_tid;
-            }
-        }
-        // accessor 析构时自动释放锁
+		// insert 返回 true 表示插入了新元素，返回 false 表示 Key 已存在
+		if (reservation_table_.insert(a, key)) {
+			// 新插入的元素，直接赋值
+			a->second = global_tid;
+		} else {
+			// Key 已存在，检查是否需要更新为更小的 TID
+			if (global_tid < a->second) {
+				a->second = global_tid;
+			}
+		}
+		// accessor 析构时自动释放锁
 	}
 
 	void ReserveRead(void *key, uint64_t global_tid) {
-        ReservationMap::accessor a;
-        if (read_reservation_table_.insert(a, key)) {
-            a->second = global_tid;
-        } else {
-            if (global_tid < a->second) {
-                a->second = global_tid;
-            }
-        }
+		ReservationMap::accessor a;
+		if (read_reservation_table_.insert(a, key)) {
+			a->second = global_tid;
+		} else {
+			if (global_tid < a->second) {
+				a->second = global_tid;
+			}
+		}
 	}
 
 	// 依赖检查
 	bool HasDependency(void *key, uint64_t my_global_tid, TableType type) {
 		auto &table = type == READ_TABLE ? read_reservation_table_ : reservation_table_;
 
-        // 使用 const_accessor 获取读锁 (共享锁)
-        ReservationMap::const_accessor a;
+		// 使用 const_accessor 获取读锁 (共享锁)
+		ReservationMap::const_accessor a;
 
-        // find 返回 true 表示找到
+		// find 返回 true 表示找到
 		if (table.find(a, key)) {
 			// 如果记录的最小 TID 小于我的 TID，说明冲突
 			if (a->second < my_global_tid) {
@@ -305,8 +194,8 @@ public:
 	}
 
 	void ClearReservation() {
-        // TBB 的 clear 是线程安全的，但在 Aria 协议中，
-        // 只有 Master 线程会在 Barrier 之后调用它，此时没有其他线程访问。
+		// TBB 的 clear 是线程安全的，但在 Aria 协议中，
+		// 只有 Master 线程会在 Barrier 之后调用它，此时没有其他线程访问。
 		reservation_table_.clear();
 		read_reservation_table_.clear();
 	}
