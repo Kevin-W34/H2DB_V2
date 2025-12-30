@@ -15,6 +15,7 @@
 #include "cc_substream.h"
 #include "cc_epic.h"
 #include "cc_theo.h"
+#include "cc_tictoc.h"
 #include "workload_config.h"
 
 inline void register_cc(uint32_t thread_id, const WorkloadConfig &config, CCManager *&cc) {
@@ -26,7 +27,7 @@ inline void register_cc(uint32_t thread_id, const WorkloadConfig &config, CCMana
 		} else if (config.selected_cc == BAMBOO) {
 			cc = new CC_BAMBOO();
 		} else if (config.selected_cc == TICTOC) {
-			std::cout << "TICTOC not supported yet" << std::endl;
+			cc = new CC_TICTOC();
 		} else if (config.selected_cc == WAIT_DIE) {
 			std::cout << "WAIT_DIE not supported yet" << std::endl;
 		} else if (config.selected_cc == NO_WAIT) {
