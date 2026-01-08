@@ -228,10 +228,31 @@ inline uint64_t FNVHash64(uint64_t val) {
 	return hash;
 }
 
+inline void PrintTopHotKeys(uint64_t table_size, int top_k) {
+	std::cout << "--- Predicted Top " << top_k << " Hot Keys ---" << std::endl;
+
+	// YCSB Workload 中 base 通常为 0
+	uint64_t base = 0;
+	uint64_t items = table_size;
+
+	for (int i = 0; i < top_k; ++i) {
+		// Zipfian 分布中，0 是概率最高的原始值，1 是其次，以此类推
+		uint64_t raw_zipf_val = i;
+
+		// 模拟 ScrambledZipfianGenerator 的逻辑
+		uint64_t hashed = FNVHash64(raw_zipf_val); // 注意命名空间 h2db
+		uint64_t hot_key = base + hashed % items;
+
+		std::cout << "Rank " << (i + 1) << " (Raw: " << i << ") -> Key: " << hot_key << std::endl;
+	}
+	std::cout << "-----------------------------------" << std::endl;
+}
+
 class ScrambledZipfianGenerator {
 public:
 	ScrambledZipfianGenerator(uint64_t min, uint64_t max, double zipfian_constant)
 		: base_(min), items_(max - min + 1), gen_(min, max, zipfian_constant) {
+		// PrintTopHotKeys(max - min + 1, 100);
 	}
 
 	uint64_t Next(YCSBRandom &rng) {

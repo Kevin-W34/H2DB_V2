@@ -494,6 +494,7 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
 		auto txn_id = query.txn_id;
 		for (auto j = 0; j < YCSB_REQ_PER_TXN; ++j) {
 			auto key = query.requests[j].key;
+			if (key)continue;
 			auto op = query.requests[j].op;
 			if (key < SUBSTREAM_POPULAR_RANGE && op == YCSB_OP::UPDATE) {
 				ycsb_db->get_ycsb_cpu()[key].txn_id = txn_id;
