@@ -65,6 +65,8 @@ protected:
 				ResetMemoryPool();
 			}
 		}
+		stats_.commits = cc_manager_->get_commit();
+		stats_.aborts = cc_manager_->get_abort();
 	}
 
 	void GenerateQuery() {
