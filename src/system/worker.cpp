@@ -12,9 +12,6 @@ void Worker::run() {
 	// 因为我们不知道子类是跑 TPCC 还是 YCSB，也不知道事务的边界在哪里
 	RunBenchmark();
 
-	stats_.commits = cc_manager_->get_commit();
-	stats_.aborts = cc_manager_->get_abort();
-
 	// 6. 线程退出前最后的重置，释放大块内存回系统
 	ResetMemoryPool();
 }

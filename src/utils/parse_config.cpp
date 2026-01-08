@@ -27,7 +27,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	WorkloadConfig config{};
 	config.selected_cc = SUBSTREAM;
 	config.scale_factor = 4;
-	config.num_threads = 8;
+	config.num_threads = 1;
 	config.duration_seconds = 10;
 	config.benchmark = TPCC;
 	config.use_gpu = true;
