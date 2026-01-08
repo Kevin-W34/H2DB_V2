@@ -28,7 +28,7 @@ public:
 
 	void PrintStats() const override {
 		auto total_txns = stats_.commits + stats_.aborts;
-		std::cout << "  Worker " << GetThreadId() << ":" << std::endl;
+		std::cout << "  YCSBCPUWorker " << GetThreadId() << ":" << std::endl;
 		std::cout << "    total txns: " << total_txns
 				<< ", commits: " << stats_.commits
 				<< ", aborts: " << stats_.aborts << std::endl;
@@ -154,7 +154,7 @@ public:
 
 	void PrintStats() const override {
 		auto total_txns = stats_.commits + stats_.aborts;
-		std::cout << "  Worker " << GetThreadId() << ":" << std::endl;
+		std::cout << "  YCSBGPUWorker " << GetThreadId() << ":" << std::endl;
 		std::cout << "    total txns: " << total_txns
 				<< ", batch cnt: " << batch_cnt_
 				<< ", commits: " << stats_.commits

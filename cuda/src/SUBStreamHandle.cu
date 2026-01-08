@@ -345,7 +345,7 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 
 void SUBStreamHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
 	if (config_.benchmark == TPCC) {
-		commit_cnt = neworder_size_ + payment_size_;
+		commit_cnt = batch_size_;
 		abort_cnt = 0;
 		total_commit_cnt_ += commit_cnt;
 		total_abort_cnt_ += abort_cnt;

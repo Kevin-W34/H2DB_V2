@@ -26,20 +26,20 @@ TPCCGPUDatabase::TPCCGPUDatabase(const WorkloadConfig &config)
 	CUDA_CHECK(cudaMalloc(&tbl_warehouse_d_, tbl_warehouse_size_ * sizeof(WAREHOUSE_Table)));
 	CUDA_CHECK(cudaMalloc(&tbl_district_d_, tbl_district_size_ * sizeof(DISTRICT_Table)));
 	CUDA_CHECK(cudaMalloc(&tbl_customer_d_, tbl_customer_size_ * sizeof(CUSTOMER_Table)));
-	CUDA_CHECK(cudaMalloc(&tbl_history_d_, tbl_history_size_ * sizeof(HISTORY_Table)));
-	CUDA_CHECK(cudaMalloc(&tbl_neworder_d_, tbl_neworder_size_ * sizeof(NEWORDER_Table)));
-	CUDA_CHECK(cudaMalloc(&tbl_order_d_, tbl_order_size_ * sizeof(ORDER_Table)));
-	CUDA_CHECK(cudaMalloc(&tbl_orderline_d_, tbl_orderline_size_ * sizeof(ORDERLINE_Table)));
+	// CUDA_CHECK(cudaMalloc(&tbl_history_d_, tbl_history_size_ * sizeof(HISTORY_Table)));
+	// CUDA_CHECK(cudaMalloc(&tbl_neworder_d_, tbl_neworder_size_ * sizeof(NEWORDER_Table)));
+	// CUDA_CHECK(cudaMalloc(&tbl_order_d_, tbl_order_size_ * sizeof(ORDER_Table)));
+	// CUDA_CHECK(cudaMalloc(&tbl_orderline_d_, tbl_orderline_size_ * sizeof(ORDERLINE_Table)));
 	CUDA_CHECK(cudaMalloc(&tbl_stock_d_, tbl_stock_size_ * sizeof(STOCK_Table)));
 	CUDA_CHECK(cudaMalloc(&tbl_item_d_, tbl_item_size_ * sizeof(ITEM_Table)));
 
 	CUDA_CHECK(cudaMemset(tbl_warehouse_d_,0,tbl_warehouse_size_ * sizeof(WAREHOUSE_Table)));
 	CUDA_CHECK(cudaMemset(tbl_district_d_,0,tbl_district_size_ * sizeof(DISTRICT_Table)));
 	CUDA_CHECK(cudaMemset(tbl_customer_d_,0,tbl_customer_size_ * sizeof(CUSTOMER_Table)));
-	CUDA_CHECK(cudaMemset(tbl_history_d_,0,tbl_history_size_ * sizeof(HISTORY_Table)));
-	CUDA_CHECK(cudaMemset(tbl_neworder_d_,0,tbl_neworder_size_ * sizeof(NEWORDER_Table)));
-	CUDA_CHECK(cudaMemset(tbl_order_d_,0,tbl_order_size_ * sizeof(ORDER_Table)));
-	CUDA_CHECK(cudaMemset(tbl_orderline_d_,0,tbl_orderline_size_ * sizeof(ORDERLINE_Table)));
+	// CUDA_CHECK(cudaMemset(tbl_history_d_,0,tbl_history_size_ * sizeof(HISTORY_Table)));
+	// CUDA_CHECK(cudaMemset(tbl_neworder_d_,0,tbl_neworder_size_ * sizeof(NEWORDER_Table)));
+	// CUDA_CHECK(cudaMemset(tbl_order_d_,0,tbl_order_size_ * sizeof(ORDER_Table)));
+	// CUDA_CHECK(cudaMemset(tbl_orderline_d_,0,tbl_orderline_size_ * sizeof(ORDERLINE_Table)));
 	CUDA_CHECK(cudaMemset(tbl_stock_d_,0,tbl_stock_size_ * sizeof(STOCK_Table)));
 	CUDA_CHECK(cudaMemset(tbl_item_d_,0,tbl_item_size_ * sizeof(ITEM_Table)));
 
@@ -71,10 +71,10 @@ TPCCGPUDatabase::~TPCCGPUDatabase() {
 	CUDA_CHECK(cudaFree(tbl_warehouse_d_));
 	CUDA_CHECK(cudaFree(tbl_district_d_));
 	CUDA_CHECK(cudaFree(tbl_customer_d_));
-	CUDA_CHECK(cudaFree(tbl_history_d_));
-	CUDA_CHECK(cudaFree(tbl_neworder_d_));
-	CUDA_CHECK(cudaFree(tbl_order_d_));
-	CUDA_CHECK(cudaFree(tbl_orderline_d_));
+	// CUDA_CHECK(cudaFree(tbl_history_d_));
+	// CUDA_CHECK(cudaFree(tbl_neworder_d_));
+	// CUDA_CHECK(cudaFree(tbl_order_d_));
+	// CUDA_CHECK(cudaFree(tbl_orderline_d_));
 	CUDA_CHECK(cudaFree(tbl_stock_d_));
 	CUDA_CHECK(cudaFree(tbl_item_d_));
 
