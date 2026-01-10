@@ -274,6 +274,10 @@ void SUBStreamHandle::import_ycsb(void *export_queries) {
 		batch_size_ * sizeof(YCSB_query), cudaMemcpyHostToDevice,copy_stream_));
 
 	detect_ycsb();
+	flatten_ycsb_detect_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,copy_stream_>>>(
+		batch_size_ * YCSB_REQ_PER_TXN,
+		ycsb_query_d_,
+		popular_ycsb_key_d_);
 
 	auto stop = std::chrono::high_resolution_clock::now();
 	copy_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
@@ -394,6 +398,8 @@ void SUBStreamHandle::clear_auxiliary_struct() {
 			batch_size_*YCSB_REQ_PER_TXN * sizeof(uint32_t), copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(ycsb_num_runs_d_out_, 0,
 			sizeof(uint32_t), copy_stream_));
+		CUDA_CHECK(cudaMemsetAsync(popular_ycsb_key_d_,0,
+			popular_keys_size_*sizeof(uint64_t),copy_stream_));
 	} else {
 	}
 }
@@ -518,6 +524,8 @@ void SUBStreamHandle::detect_ycsb() {
 			auto &key = req.requests[j].key;
 		}
 	}
+	CUDA_CHECK(cudaMemcpyAsync(popular_ycsb_key_d_,popular_ycsb_key_h_,
+		popular_keys_size_*sizeof(uint64_t),cudaMemcpyHostToDevice,copy_stream_));
 }
 
 bool SUBStreamHandle::is_this_key_popular(const uint64_t key) {
@@ -783,6 +791,12 @@ __device__ bool is_this_key_popular(
 	uint64_t key,
 	uint64_t *popular_keys,
 	uint32_t popular_keys_size) {
+	for (auto i = 0; i < popular_keys_size; ++i) {
+		if (key == popular_keys[i]) {
+			return true;
+		}
+	}
+	return false;
 }
 
 __global__ void flatten_ycsb_detect_kernel(
