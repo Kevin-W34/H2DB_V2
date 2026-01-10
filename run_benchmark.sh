@@ -28,7 +28,7 @@ readonly COLOR_ERR="\033[31m"     # Red
 readonly DURATION=10
 readonly THREAD_LIST=(1 4 8 16 32)
 readonly CPU_CC_IDS=() # 0 3 5
-readonly GPU_CC_IDS=(9 11) # 7 8 9 11
+readonly GPU_CC_IDS=(7 9 11) # 7 8 9 11
 
 # === 3. 辅助函数 (Helper Functions) ===
 
@@ -251,7 +251,7 @@ main() {
     check_prerequisites
 
     log_info "Starting Benchmark Suite..."
-    run_ycsb_experiments
+#    run_ycsb_experiments
     run_tpcc_experiments
     log_info "All benchmarks completed."
 }
