@@ -3,6 +3,8 @@
 #ifndef SUBSTREAMHANDLE_CUH
 #define SUBSTREAMHANDLE_CUH
 
+#include <unordered_map>
+
 #include "tpcc_config.h"
 #include "tpcc_schema.h"
 #include "tpcc_query.h"
@@ -221,6 +223,7 @@ private:
 	SUBStream_ycsb_result *ycsb_results_h_{nullptr};
 
 	uint32_t *ycsb_update_keys_d_{nullptr};
+	uint32_t *ycsb_update_keys_d_alt_{nullptr};
 	uint32_t *ycsb_update_keys_d_sorted_{nullptr};
 	uint32_t *ycsb_update_keys_d_uni_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_d_{nullptr};
@@ -229,6 +232,14 @@ private:
 	uint32_t *ycsb_num_runs_d_out_{nullptr};
 	uint32_t *ycsb_counts_d_{nullptr};
 	uint32_t *ycsb_offsets_d_{nullptr};
+
+	uint32_t *ycsb_unique_keys_out_d_{nullptr};
+	uint32_t *ycsb_unique_keys_counts_out_d_{nullptr};
+	uint32_t *ycsb_num_unique_out_d_{nullptr};
+
+
+	void *ycsb_encode_temp_storage_{nullptr};
+	size_t ycsb_encode_temp_storage_bytes_ = 0;
 
 	void *ycsb_sort_temp_storage_{nullptr};
 	size_t ycsb_sort_temp_storage_bytes_ = 0;
@@ -254,12 +265,7 @@ private:
 	uint32_t *popular_ycsb_key_h_{nullptr};
 	uint32_t *aux_ycsb_key_h_{nullptr};
 
-	struct YCSBKeyFreq {
-		uint32_t key;
-		uint32_t freq;
-	};
-
-	YCSBKeyFreq *aux_ycsb_key_freq_h_{nullptr};
+	std::unordered_map<uint32_t, uint32_t> ycsb_freq_;
 
 	void detect_ycsb();
 
@@ -290,18 +296,6 @@ __global__ void flatten_stock_updates_kernel(
 	uint32_t *out_keys,
 	SUBStream_stock_update_tuple *out_vals,
 	ITEM_Table *item_table);
-
-__global__ void apply_customer_updates_kernel(
-	uint32_t *num_unique,
-	uint32_t *unique_keys,
-	SUBStream_customer_update_tuple *agg_vals,
-	CUSTOMER_Table *customer_table);
-
-__global__ void apply_stock_updates_kernel(
-	uint32_t *num_unique,
-	uint32_t *unique_keys,
-	SUBStream_stock_update_tuple *agg_vals,
-	STOCK_Table *stock_table);
 
 __global__ void SUBStream_execute_customer_kernel(
 	uint32_t *num_unique,

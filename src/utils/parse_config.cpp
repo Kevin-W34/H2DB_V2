@@ -27,11 +27,11 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	WorkloadConfig config{};
 	config.selected_cc = SUBSTREAM;
 	config.scale_factor = 1;
-	config.num_threads = 8;
+	config.num_threads = 6;
 	config.duration_seconds = 10;
 	config.benchmark = YCSB;
 	config.use_gpu = true;
-	config.batch_size = 2048;
+	config.batch_size = 1024;
 	config.txn_rate = 0.5;
 	config.txn_dist = 0.9;
 	config.read_ratio = 0.5;
