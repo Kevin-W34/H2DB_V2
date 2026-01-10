@@ -323,12 +323,14 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 			neworder_results_d_, payment_results_d_,
 			txn_aux_d_, customer_update_keys_d_,
 			customer_update_results_d_, tpcc_db->get_customer_clast_index());
-		flatten_stock_updates_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
-			neworder_size_, payment_size_,
-			neworder_query_d_, payment_query_d_,
-			neworder_results_d_, payment_results_d_,
-			txn_aux_d_, stock_update_keys_d_,
-			stock_update_results_d_, tpcc_db->get_item());
+		if (neworder_size_ > 0) {
+			flatten_stock_updates_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+				neworder_size_, payment_size_,
+				neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_,
+				txn_aux_d_, stock_update_keys_d_,
+				stock_update_results_d_, tpcc_db->get_item());
+		}
 
 		prepare_tpcc_kernel();
 
@@ -336,10 +338,12 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 			customer_num_runs_d_out_, customer_update_keys_d_uni_,
 			customer_counts_d_, customer_offsets_d_,
 			customer_update_results_d_sorted_, tpcc_db->get_customer());
-		SUBStream_execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
-			stock_num_runs_d_out_, stock_update_keys_d_uni_,
-			stock_counts_d_, stock_offsets_d_,
-			stock_update_results_d_sorted_, tpcc_db->get_stock());
+		if (neworder_size_ > 0) {
+			SUBStream_execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+				stock_num_runs_d_out_, stock_update_keys_d_uni_,
+				stock_counts_d_, stock_offsets_d_,
+				stock_update_results_d_sorted_, tpcc_db->get_stock());
+		}
 
 		tpcc_async_cpu_process(tpcc_db);
 
@@ -433,11 +437,13 @@ void SUBStreamHandle::prepare_tpcc_kernel() {
 		customer_update_keys_d_, customer_update_keys_d_sorted_,
 		customer_update_results_d_, customer_update_results_d_sorted_,
 		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
-	cub::DeviceRadixSort::SortPairs(
-		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
-		stock_update_keys_d_, stock_update_keys_d_sorted_,
-		stock_update_results_d_, stock_update_results_d_sorted_,
-		neworder_size_ * 16, 0, sizeof(uint32_t) * 8, stock_stream_);
+	if (neworder_size_ > 0) {
+		cub::DeviceRadixSort::SortPairs(
+			stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
+			stock_update_keys_d_, stock_update_keys_d_sorted_,
+			stock_update_results_d_, stock_update_results_d_sorted_,
+			neworder_size_ * 16, 0, sizeof(uint32_t) * 8, stock_stream_);
+	}
 
 	cub::ConstantInputIterator<uint32_t> constant_one(1);
 	cub::DeviceReduce::ReduceByKey(
@@ -446,21 +452,25 @@ void SUBStreamHandle::prepare_tpcc_kernel() {
 		constant_one, customer_counts_d_,
 		customer_num_runs_d_out_,
 		cub::Sum(), batch_size_, customer_stream_);
-	cub::DeviceReduce::ReduceByKey(
-		stock_reduce_temp_storage_, stock_reduce_temp_storage_bytes_,
-		stock_update_keys_d_sorted_, stock_update_keys_d_uni_,
-		constant_one, stock_counts_d_,
-		stock_num_runs_d_out_,
-		cub::Sum(), neworder_size_ * 16, stock_stream_);
+	if (neworder_size_ > 0) {
+		cub::DeviceReduce::ReduceByKey(
+			stock_reduce_temp_storage_, stock_reduce_temp_storage_bytes_,
+			stock_update_keys_d_sorted_, stock_update_keys_d_uni_,
+			constant_one, stock_counts_d_,
+			stock_num_runs_d_out_,
+			cub::Sum(), neworder_size_ * 16, stock_stream_);
+	}
 
 	cub::DeviceScan::ExclusiveSum(
 		customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
 		customer_counts_d_, customer_offsets_d_,
 		batch_size_, customer_stream_);
-	cub::DeviceScan::ExclusiveSum(
-		stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
-		stock_counts_d_, stock_offsets_d_,
-		neworder_size_ * 16, stock_stream_);
+	if (neworder_size_ > 0) {
+		cub::DeviceScan::ExclusiveSum(
+			stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
+			stock_counts_d_, stock_offsets_d_,
+			neworder_size_ * 16, stock_stream_);
+	}
 }
 
 void SUBStreamHandle::prepare_ycsb_kernel() {
@@ -539,7 +549,7 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
 #ifdef ENABLE_SSSR
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 	auto offset = 0;
-	for (auto i = 0; i < *ycsb_num_unique_out_h_; ++i) {
+	for (auto i = 0; i < ycsb_num_unique_out_h_[0]; ++i) {
 		auto filter_count = ycsb_unique_keys_counts_out_filter_h_[i];
 		auto real_count = ycsb_unique_keys_counts_out_h_[i];
 		if (filter_count != 0) {
