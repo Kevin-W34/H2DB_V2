@@ -200,9 +200,6 @@ private:
 	uint32_t *stock_counts_d_{nullptr};
 	uint32_t *stock_offsets_d_{nullptr};
 
-	cudaEvent_t neworder_copy_event;
-	cudaEvent_t payment_copy_event;
-
 	void *customer_sort_temp_storage_{nullptr};
 	size_t customer_sort_temp_storage_bytes_ = 0;
 	void *stock_sort_temp_storage_{nullptr};
