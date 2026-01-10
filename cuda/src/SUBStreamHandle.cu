@@ -277,11 +277,11 @@ void SUBStreamHandle::import_tpcc(void *export_queries, TPCC_OP type) {
 	if (type == TPCC_OP::NEWORDER) {
 		neworder_query_h_ = static_cast<TPCC_Neworder_query *>(export_queries);
 		CUDA_CHECK(cudaMemcpyAsync(neworder_query_d_, export_queries,
-			neworder_size_ * sizeof(TPCC_Neworder_query), cudaMemcpyHostToDevice,customer_stream_));
+			neworder_size_ * sizeof(TPCC_Neworder_query), cudaMemcpyHostToDevice,copy_stream_));
 	} else if (type == TPCC_OP::PAYMENT) {
 		payment_query_h_ = static_cast<TPCC_Payment_query *>(export_queries);
 		CUDA_CHECK(cudaMemcpyAsync(payment_query_d_, export_queries,
-			payment_size_*sizeof(TPCC_Payment_query), cudaMemcpyHostToDevice,stock_stream_));
+			payment_size_*sizeof(TPCC_Payment_query), cudaMemcpyHostToDevice,copy_stream_));
 	} else {
 		std::cout << "Unsupported type" << std::endl;
 	}
@@ -476,11 +476,23 @@ void SUBStreamHandle::prepare_ycsb_kernel() {
 		ycsb_update_keys_d_sorted_, ycsb_unique_keys_out_d_,
 		ycsb_unique_keys_counts_out_d_, ycsb_num_unique_out_d_,
 		batch_size_ * YCSB_REQ_PER_TXN, ycsb_stream_);
-#endif
+
 	cub::DeviceScan::ExclusiveSum(
 		ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
 		ycsb_unique_keys_counts_out_d_, ycsb_offsets_d_,
 		batch_size_ * YCSB_REQ_PER_TXN, ycsb_stream_);
+#endif
+#ifdef ENABLE_SSSR
+	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_out_h_,ycsb_unique_keys_out_d_,
+		ycsb_num_unique_out_h_[0]*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_h_,ycsb_unique_keys_counts_out_d_,
+		ycsb_num_unique_out_h_[0]*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_filter_h_,ycsb_unique_keys_counts_out_filter_d_,
+		ycsb_num_unique_out_h_[0]*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_update_results_h_sorted_,ycsb_update_results_d_sorted_,
+		batch_size_ * YCSB_REQ_PER_TXN*sizeof(SUBStream_ycsb_update_tuple),cudaMemcpyDeviceToHost,copy_stream_));
+#endif
 }
 
 void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
@@ -530,7 +542,6 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
 		auto filter_count = ycsb_unique_keys_counts_out_filter_h_[i];
 		auto real_count = ycsb_unique_keys_counts_out_h_[i];
 		if (filter_count != 0) {
-			i += ycsb_unique_keys_counts_out_h_[i];
 			offset += real_count;
 			continue;
 		}
@@ -574,15 +585,6 @@ void SUBStreamHandle::detect_ycsb() {
 	CUDA_CHECK(cudaEventRecord(mask_ycsb_popular_key_event,ycsb_stream_));
 
 	CUDA_CHECK(cudaStreamWaitEvent(copy_stream_, mask_ycsb_popular_key_event, 0));
-
-	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_out_h_,ycsb_unique_keys_out_d_,
-		ycsb_num_unique_out_h_[0]*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_h_,ycsb_unique_keys_counts_out_d_,
-		ycsb_num_unique_out_h_[0]*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_filter_h_,ycsb_unique_keys_counts_out_filter_d_,
-		ycsb_num_unique_out_h_[0]*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(ycsb_update_results_h_sorted_,ycsb_update_results_d_sorted_,
-		batch_size_ * YCSB_REQ_PER_TXN*sizeof(SUBStream_ycsb_update_tuple),cudaMemcpyDeviceToHost,copy_stream_));
 }
 
 __global__ void flatten_customer_updates_kernel(
