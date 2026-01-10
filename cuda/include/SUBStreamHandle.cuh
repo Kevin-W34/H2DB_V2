@@ -13,8 +13,6 @@
 
 #define SUBSTREAM_POPULAR_KEY_MASK 0xffffffff
 #define SUBSTREAM_POPULAR_PER 0.01
-#define SUBSTREAM_POPULAR_KEY_MAX_SIZE 64
-#define SUBSTREAM_POPULAR_FREQ 32
 
 struct alignas(16) SUBStream_Txn_Aux {
 	uint32_t *order_id;
@@ -223,14 +221,11 @@ private:
 	SUBStream_ycsb_result *ycsb_results_h_{nullptr};
 
 	uint32_t *ycsb_update_keys_d_{nullptr};
-	uint32_t *ycsb_update_keys_d_alt_{nullptr};
 	uint32_t *ycsb_update_keys_d_sorted_{nullptr};
-	uint32_t *ycsb_update_keys_d_uni_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_d_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_d_sorted_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_d_uni_{nullptr};
-	uint32_t *ycsb_num_runs_d_out_{nullptr};
-	uint32_t *ycsb_counts_d_{nullptr};
+	// uint32_t *ycsb_counts_d_{nullptr};
 	uint32_t *ycsb_offsets_d_{nullptr};
 
 	uint32_t *ycsb_unique_keys_out_d_{nullptr};
@@ -244,8 +239,6 @@ private:
 	void *ycsb_sort_temp_storage_{nullptr};
 	size_t ycsb_sort_temp_storage_bytes_ = 0;
 
-	void *ycsb_reduce_temp_storage_{nullptr};
-	size_t ycsb_reduce_temp_storage_bytes_ = 0;
 
 	void *ycsb_scan_temp_storage_{nullptr};
 	size_t ycsb_scan_temp_storage_bytes_ = 0;
@@ -261,11 +254,6 @@ private:
 	void ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db);
 
 
-	uint32_t popular_keys_size_{0};
-	uint32_t *popular_ycsb_key_h_{nullptr};
-	uint32_t *aux_ycsb_key_h_{nullptr};
-
-	std::unordered_map<uint32_t, uint32_t> ycsb_freq_;
 
 	void detect_ycsb();
 
