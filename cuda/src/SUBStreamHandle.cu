@@ -148,7 +148,7 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMalloc(&ycsb_unique_keys_counts_out_filter_d_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_num_unique_out_d_,sizeof(uint32_t)));
 
-		popular_ycsb_threshold = 32;
+		popular_ycsb_threshold = SUBSTREAM_POPULAR_KEY_THRESHOLD;
 		CUDA_CHECK(cudaEventCreateWithFlags(&mask_ycsb_popular_key_event, cudaEventDisableTiming));
 
 		CUDA_CHECK(cudaMallocHost(&ycsb_unique_keys_out_h_,

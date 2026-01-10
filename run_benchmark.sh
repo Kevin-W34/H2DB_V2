@@ -26,9 +26,9 @@ readonly COLOR_ERR="\033[31m"     # Red
 
 # === 核心测试参数 ===
 readonly DURATION=10
-readonly THREAD_LIST=(1 2 4 8)
-readonly CPU_CC_IDS=(0 5)
-readonly GPU_CC_IDS=(7 8 9 11)
+readonly THREAD_LIST=(1 4 8 16 32)
+readonly CPU_CC_IDS=() # 0 3 5
+readonly GPU_CC_IDS=(9 11) # 7 8 9 11
 
 # === 3. 辅助函数 (Helper Functions) ===
 
@@ -171,7 +171,7 @@ run_test() {
 run_ycsb_experiments() {
     log_info "=== Starting YCSB Experiments ==="
     local bench_type=1
-    local sfs=(1 4 8)
+    local sfs=(1)
     local read_ratios=(0.0 0.5 0.9)
     local txn_dists=(0.0 0.5 0.9)
 
@@ -208,9 +208,9 @@ run_ycsb_experiments() {
 run_tpcc_experiments() {
     log_info "=== Starting TPC-C Experiments ==="
     local bench_type=0
-    local txn_rates=(0.5)
-    local tpcc_sfs=(4 8 16 32)
-    local gpu_batches=(512 1024 2048 4096 8192)
+    local txn_rates=(0 0.5 1.0)
+    local tpcc_sfs=(8 16 32 64)
+    local gpu_batches=(512 1024 2048 4096 8192 16384 32768 65536)
 
     # CPU
     for cc in "${CPU_CC_IDS[@]}"; do
@@ -251,7 +251,7 @@ main() {
     check_prerequisites
 
     log_info "Starting Benchmark Suite..."
-#    run_ycsb_experiments
+    run_ycsb_experiments
     run_tpcc_experiments
     log_info "All benchmarks completed."
 }
