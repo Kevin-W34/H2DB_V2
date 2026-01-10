@@ -505,68 +505,32 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 }
 
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
-	for (auto i = 0; i < batch_size_; ++i) {
-		auto query = ycsb_query_h_[i];
-		auto txn_id = query.txn_id;
-		for (auto j = 0; j < YCSB_REQ_PER_TXN; ++j) {
-			auto key = query.requests[j].key;
-			// if (!is_this_key_popular(popular_ycsb_key_h_, popular_keys_size_, key)) {
-			// 	continue;
-			// }
-			auto op = query.requests[j].op;
-			if (op == YCSB_OP::UPDATE) {
-				ycsb_db->get_ycsb_cpu()[key].txn_id = txn_id;
-			}
-		}
-	}
+	// for (auto i = 0; i < batch_size_; ++i) {
+	// 	auto query = ycsb_query_h_[i];
+	// 	auto txn_id = query.txn_id;
+	// 	for (auto j = 0; j < YCSB_REQ_PER_TXN; ++j) {
+	// 		auto key = query.requests[j].key;
+	// 		// if (!is_this_key_popular(popular_ycsb_key_h_, popular_keys_size_, key)) {
+	// 		// 	continue;
+	// 		// }
+	// 		auto op = query.requests[j].op;
+	// 		if (op == YCSB_OP::UPDATE) {
+	// 			ycsb_db->get_ycsb_cpu()[key].txn_id = txn_id;
+	// 		}
+	// 	}
+	// }
 }
 
 void SUBStreamHandle::detect_ycsb() {
 	for (uint32_t i = 0; i < popular_keys_size_; ++i) {
 		popular_ycsb_key_h_[i] = SUBSTREAM_POPULAR_KEY_MASK;
 	}
-	// for (auto i = 0; i < batch_size_; ++i) {
-	// 	for (auto j = 0; j < YCSB_REQ_PER_TXN; ++j) {
-	// 		auto &key = ycsb_query_h_[i].requests[j].key;
-	// 	}
-	// }
-	// std::sort(popular_ycsb_key_h_, popular_ycsb_key_h_ + popular_keys_size_);
-
-	uint32_t keys_cnt = 0;
-	for (uint32_t i = 0; i < batch_size_; ++i) {
-		const auto &q = ycsb_query_h_[i];
-		for (uint32_t j = 0; j < YCSB_REQ_PER_TXN; ++j) {
-			if (q.requests[j].op == YCSB_OP::UPDATE) {
-				aux_ycsb_key_h_[keys_cnt++] = q.requests[j].key;
-			}
+	for (auto i = 0; i < batch_size_; ++i) {
+		for (auto j = 0; j < YCSB_REQ_PER_TXN; ++j) {
+			auto &key = ycsb_query_h_[i].requests[j].key;
 		}
 	}
 
-
-	// 3) sort 后线性统计频次（比 unordered_map 更 cache-friendly，且确定性强）
-	std::sort(aux_ycsb_key_h_, aux_ycsb_key_h_ + keys_cnt);
-
-	uint32_t freq_cnt = 0;
-	for (auto i = 0; i < keys_cnt;) {
-		uint32_t j = i + 1;
-		while (j < keys_cnt && aux_ycsb_key_h_[j] == aux_ycsb_key_h_[i]) ++j;
-		uint32_t f = j - i;
-		if (f >= SUBSTREAM_POPULAR_FREQ) {
-			aux_ycsb_key_freq_h_[freq_cnt++] = YCSBKeyFreq{aux_ycsb_key_h_[i], f};
-		}
-		i = j;
-	}
-
-	if (freq_cnt) {
-		// 4) 取 Top-K（partial_sort 即可）
-		const size_t K = std::min<size_t>(popular_keys_size_, freq_cnt);
-		std::partial_sort(
-			aux_ycsb_key_freq_h_, aux_ycsb_key_freq_h_, aux_ycsb_key_freq_h_ + keys_cnt,
-			[](const YCSBKeyFreq &a, const YCSBKeyFreq &b) {
-				if (a.freq != b.freq) return a.freq > b.freq;
-				return a.key < b.key;
-			});
-	}
 }
 
 bool SUBStreamHandle::is_this_key_popular(
