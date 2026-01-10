@@ -253,7 +253,12 @@ private:
 
 	void ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db);
 
+	uint32_t popular_ycsb_threshold{0};
+	cudaEvent_t mask_ycsb_popular_key_event;
 
+	uint32_t *ycsb_unique_keys_out_h_{nullptr};
+	uint32_t *ycsb_unique_keys_counts_out_h_{nullptr};
+	uint32_t *ycsb_num_unique_out_h_{nullptr};
 
 	void detect_ycsb();
 
@@ -293,7 +298,6 @@ __global__ void SUBStream_execute_customer_kernel(
 	SUBStream_customer_update_tuple *sorted_customer_vals,
 	CUSTOMER_Table *customer_table);
 
-
 __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -301,6 +305,12 @@ __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *offsets,
 	SUBStream_stock_update_tuple *sorted_stock_vals,
 	STOCK_Table *stock_table);
+
+__global__ void mask_ycsb_popular_key_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	uint32_t *counts,
+	uint32_t freq_threshold);
 
 __global__ void flatten_ycsb_updates_kernel(
 	int batch_size,
