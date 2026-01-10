@@ -11,7 +11,7 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 
-#define ENABLE_SSSR 1
+// #define ENABLE_SSSR 1
 
 #define SUBSTREAM_POPULAR_KEY_MASK 0xffffffff
 
@@ -199,6 +199,9 @@ private:
 	uint32_t *stock_num_runs_d_out_{nullptr};
 	uint32_t *stock_counts_d_{nullptr};
 	uint32_t *stock_offsets_d_{nullptr};
+
+	cudaEvent_t neworder_copy_event;
+	cudaEvent_t payment_copy_event;
 
 	void *customer_sort_temp_storage_{nullptr};
 	size_t customer_sort_temp_storage_bytes_ = 0;
