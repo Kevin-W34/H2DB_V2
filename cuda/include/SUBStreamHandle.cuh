@@ -11,8 +11,9 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 
+#define ENABLE_SSSR 1
+
 #define SUBSTREAM_POPULAR_KEY_MASK 0xffffffff
-#define SUBSTREAM_POPULAR_PER 0.01
 
 struct alignas(16) SUBStream_Txn_Aux {
 	uint32_t *order_id;
@@ -222,14 +223,17 @@ private:
 
 	uint32_t *ycsb_update_keys_d_{nullptr};
 	uint32_t *ycsb_update_keys_d_sorted_{nullptr};
+	uint32_t *ycsb_update_keys_h_sorted_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_d_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_d_sorted_{nullptr};
+	SUBStream_ycsb_update_tuple *ycsb_update_results_h_sorted_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_d_uni_{nullptr};
 	// uint32_t *ycsb_counts_d_{nullptr};
 	uint32_t *ycsb_offsets_d_{nullptr};
 
 	uint32_t *ycsb_unique_keys_out_d_{nullptr};
 	uint32_t *ycsb_unique_keys_counts_out_d_{nullptr};
+	uint32_t *ycsb_unique_keys_counts_out_filter_d_{nullptr};
 	uint32_t *ycsb_num_unique_out_d_{nullptr};
 
 
@@ -258,14 +262,9 @@ private:
 
 	uint32_t *ycsb_unique_keys_out_h_{nullptr};
 	uint32_t *ycsb_unique_keys_counts_out_h_{nullptr};
+	uint32_t *ycsb_unique_keys_counts_out_filter_h_{nullptr};
 	uint32_t *ycsb_num_unique_out_h_{nullptr};
-
 	void detect_ycsb();
-
-	bool is_this_key_popular(
-		const uint32_t *data,
-		uint32_t size,
-		uint32_t target);
 };
 
 __global__ void flatten_customer_updates_kernel(
@@ -310,6 +309,7 @@ __global__ void mask_ycsb_popular_key_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
 	uint32_t *counts,
+	uint32_t *counts_filter,
 	uint32_t freq_threshold);
 
 __global__ void flatten_ycsb_updates_kernel(
@@ -324,6 +324,7 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
 	uint32_t *counts,
+	uint32_t *counts_filter,
 	uint32_t *offsets,
 	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
 	YCSB_Table *ycsb_table);

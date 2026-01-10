@@ -31,10 +31,10 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	config.duration_seconds = 10;
 	config.benchmark = YCSB;
 	config.use_gpu = true;
-	config.batch_size = 2048;
+	config.batch_size = 1024;
 	config.txn_rate = 0.5;
 	config.txn_dist = 0.9;
-	config.read_ratio = 0.5;
+	config.read_ratio = 0.9;
 	config.gpu_device_cnt = 1;
 	config.gpu_device_id[0] = 0;
 	// 2. 解析命令行参数

@@ -118,6 +118,12 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 			neworder_size_ * 16, stock_stream_);
 		CUDA_CHECK(cudaMalloc(&stock_scan_temp_storage_, stock_scan_temp_storage_bytes_));
 	} else if (config_.benchmark == YCSB) {
+#ifdef ENABLE_SSSR
+		std::cout << "  [SUBStreamHandle] enable sssr" << std::endl;
+#endif
+#ifndef ENABLE_SSSR
+		std::cout << "  [SUBStreamHandle] disable sssr" << std::endl;
+#endif
 		CUDA_CHECK(cudaMallocHost(&ycsb_query_filter_h_,batch_size_*sizeof(YCSB_query)));
 		CUDA_CHECK(cudaMalloc(&ycsb_query_d_,batch_size_*sizeof(YCSB_query)));
 		CUDA_CHECK(cudaMalloc(&ycsb_results_d_, batch_size_ * sizeof(SUBStream_ycsb_result)));
@@ -127,23 +133,32 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 
 		CUDA_CHECK(cudaMalloc(&ycsb_update_keys_d_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_update_keys_d_sorted_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMallocHost(&ycsb_update_keys_h_sorted_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_update_results_d_,
 			batch_size_*YCSB_REQ_PER_TXN*sizeof(SUBStream_ycsb_update_tuple)));
 		CUDA_CHECK(cudaMalloc(&ycsb_update_results_d_sorted_,
 			batch_size_*YCSB_REQ_PER_TXN*sizeof(SUBStream_ycsb_update_tuple)));
-		CUDA_CHECK(cudaMalloc(&ycsb_update_results_d_uni_,
+		CUDA_CHECK(cudaMallocHost(&ycsb_update_results_h_sorted_,
 			batch_size_*YCSB_REQ_PER_TXN*sizeof(SUBStream_ycsb_update_tuple)));
 		CUDA_CHECK(cudaMalloc(&ycsb_offsets_d_,
 			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 
 		CUDA_CHECK(cudaMalloc(&ycsb_unique_keys_out_d_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_unique_keys_counts_out_d_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&ycsb_unique_keys_counts_out_filter_d_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_num_unique_out_d_,sizeof(uint32_t)));
+
 		popular_ycsb_threshold = 32;
 		cudaEventCreateWithFlags(&mask_ycsb_popular_key_event, cudaEventDisableTiming);
-		CUDA_CHECK(cudaMallocHost(&ycsb_unique_keys_out_h_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
-		CUDA_CHECK(cudaMallocHost(&ycsb_unique_keys_counts_out_h_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+
+		CUDA_CHECK(cudaMallocHost(&ycsb_unique_keys_out_h_,
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMallocHost(&ycsb_unique_keys_counts_out_h_,
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMallocHost(&ycsb_unique_keys_counts_out_filter_h_,
+			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 		CUDA_CHECK(cudaMallocHost(&ycsb_num_unique_out_h_,sizeof(uint32_t)));
+
 		cub::DeviceRunLengthEncode::Encode(
 			ycsb_encode_temp_storage_, ycsb_encode_temp_storage_bytes_,
 			ycsb_update_keys_d_sorted_, ycsb_unique_keys_out_d_,
@@ -232,17 +247,20 @@ SUBStreamHandle::~SUBStreamHandle() {
 
 		CUDA_CHECK(cudaFree(ycsb_update_keys_d_));
 		CUDA_CHECK(cudaFree(ycsb_update_keys_d_sorted_));
+		CUDA_CHECK(cudaFreeHost(ycsb_update_keys_h_sorted_));
 		CUDA_CHECK(cudaFree(ycsb_update_results_d_));
 		CUDA_CHECK(cudaFree(ycsb_update_results_d_sorted_));
-		CUDA_CHECK(cudaFree(ycsb_update_results_d_uni_));
+		CUDA_CHECK(cudaFreeHost(ycsb_update_results_h_sorted_));
 		CUDA_CHECK(cudaFree(ycsb_offsets_d_));
 
 		CUDA_CHECK(cudaFree(ycsb_unique_keys_out_d_));
 		CUDA_CHECK(cudaFree(ycsb_unique_keys_counts_out_d_));
+		CUDA_CHECK(cudaFree(ycsb_unique_keys_counts_out_filter_d_));
 		CUDA_CHECK(cudaFree(ycsb_num_unique_out_d_));
 
 		CUDA_CHECK(cudaFreeHost(ycsb_unique_keys_out_h_));
 		CUDA_CHECK(cudaFreeHost(ycsb_unique_keys_counts_out_h_));
+		CUDA_CHECK(cudaFreeHost(ycsb_unique_keys_counts_out_filter_h_));
 		CUDA_CHECK(cudaFreeHost(ycsb_num_unique_out_h_));
 
 		CUDA_CHECK(cudaFree(ycsb_encode_temp_storage_));
@@ -275,10 +293,11 @@ void SUBStreamHandle::import_ycsb(void *export_queries) {
 	auto start = std::chrono::high_resolution_clock::now();
 
 	ycsb_query_h_ = static_cast<YCSB_query *>(export_queries);
-	// CUDA_CHECK(cudaMemcpyAsync(ycsb_query_d_, export_queries,
-	// 	batch_size_ * sizeof(YCSB_query), cudaMemcpyHostToDevice,ycsb_stream_));
-
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_query_d_, export_queries,
+		batch_size_ * sizeof(YCSB_query), cudaMemcpyHostToDevice,ycsb_stream_));
+#ifdef ENABLE_SSSR
 	detect_ycsb();
+#endif
 
 
 	auto stop = std::chrono::high_resolution_clock::now();
@@ -329,18 +348,20 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
 
-		// flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-		// 	batch_size_ * YCSB_REQ_PER_TXN,
-		// 	ycsb_query_d_,
-		// 	ycsb_results_d_,
-		// 	txn_aux_d_, ycsb_update_keys_d_,
-		// 	ycsb_update_results_d_);
-
+#ifndef ENABLE_SSSR
+		flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+			batch_size_ * YCSB_REQ_PER_TXN,
+			ycsb_query_d_,
+			ycsb_results_d_,
+			txn_aux_d_, ycsb_update_keys_d_,
+			ycsb_update_results_d_);
+#endif
 		prepare_ycsb_kernel();
 
 		SUBStream_execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
 			ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
-			ycsb_unique_keys_counts_out_d_, ycsb_offsets_d_,
+			ycsb_unique_keys_counts_out_d_, ycsb_unique_keys_counts_out_filter_d_,
+			ycsb_offsets_d_,
 			ycsb_update_results_d_sorted_, ycsb_db->get_ycsb());
 
 		ycsb_async_cpu_process(ycsb_db);
@@ -400,6 +421,8 @@ void SUBStreamHandle::clear_auxiliary_struct() {
 			batch_size_*YCSB_REQ_PER_TXN * sizeof(uint32_t), ycsb_stream_));
 		CUDA_CHECK(cudaMemsetAsync(ycsb_num_unique_out_d_, 0,
 			sizeof(uint32_t), ycsb_stream_));
+		CUDA_CHECK(cudaMemsetAsync(ycsb_unique_keys_counts_out_filter_d_,0xff,
+			batch_size_*YCSB_REQ_PER_TXN * sizeof(uint32_t), ycsb_stream_));
 	} else {
 	}
 }
@@ -441,18 +464,19 @@ void SUBStreamHandle::prepare_tpcc_kernel() {
 }
 
 void SUBStreamHandle::prepare_ycsb_kernel() {
-	// cub::DeviceRadixSort::SortPairs(
-	// 	ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
-	// 	ycsb_update_keys_d_, ycsb_update_keys_d_sorted_,
-	// 	ycsb_update_results_d_, ycsb_update_results_d_sorted_,
-	// 	batch_size_ * YCSB_REQ_PER_TXN, 0, sizeof(uint32_t) * 8, ycsb_stream_);
-	//
-	// cub::DeviceRunLengthEncode::Encode(
-	// 	ycsb_encode_temp_storage_, ycsb_encode_temp_storage_bytes_,
-	// 	ycsb_update_keys_d_sorted_, ycsb_unique_keys_out_d_,
-	// 	ycsb_unique_keys_counts_out_d_, ycsb_num_unique_out_d_,
-	// 	batch_size_ * YCSB_REQ_PER_TXN, ycsb_stream_);
+#ifndef ENABLE_SSSR
+	cub::DeviceRadixSort::SortPairs(
+		ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
+		ycsb_update_keys_d_, ycsb_update_keys_d_sorted_,
+		ycsb_update_results_d_, ycsb_update_results_d_sorted_,
+		batch_size_ * YCSB_REQ_PER_TXN, 0, sizeof(uint32_t) * 8, ycsb_stream_);
 
+	cub::DeviceRunLengthEncode::Encode(
+		ycsb_encode_temp_storage_, ycsb_encode_temp_storage_bytes_,
+		ycsb_update_keys_d_sorted_, ycsb_unique_keys_out_d_,
+		ycsb_unique_keys_counts_out_d_, ycsb_num_unique_out_d_,
+		batch_size_ * YCSB_REQ_PER_TXN, ycsb_stream_);
+#endif
 	cub::DeviceScan::ExclusiveSum(
 		ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
 		ycsb_unique_keys_counts_out_d_, ycsb_offsets_d_,
@@ -499,34 +523,27 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 }
 
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
-	CUDA_CHECK(cudaEventSynchronize(mask_ycsb_popular_key_event));
-	CUDA_CHECK(cudaMemcpyAsync(ycsb_num_unique_out_h_,ycsb_num_unique_out_d_,
-		sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_out_h_,ycsb_unique_keys_out_d_,
-		*ycsb_num_unique_out_h_*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
-	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_h_,ycsb_unique_keys_counts_out_d_,
-		*ycsb_num_unique_out_h_*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
+#ifdef ENABLE_SSSR
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
-	// for (auto i = 0; i < batch_size_; ++i) {
-	// 	auto query = ycsb_query_h_[i];
-	// 	auto txn_id = query.txn_id;
-	// 	for (auto j = 0; j < YCSB_REQ_PER_TXN; ++j) {
-	// 		auto key = query.requests[j].key;
-	// 		// if (!is_this_key_popular(popular_ycsb_key_h_, popular_keys_size_, key)) {
-	// 		// 	continue;
-	// 		// }
-	// 		auto op = query.requests[j].op;
-	// 		if (op == YCSB_OP::UPDATE) {
-	// 			ycsb_db->get_ycsb_cpu()[key].txn_id = txn_id;
-	// 		}
-	// 	}
-	// }
+	auto offset = 0;
+	for (auto i = 0; i < *ycsb_num_unique_out_h_; ++i) {
+		auto filter_count = ycsb_unique_keys_counts_out_filter_h_[i];
+		auto real_count = ycsb_unique_keys_counts_out_h_[i];
+		if (filter_count != 0) {
+			i += ycsb_unique_keys_counts_out_h_[i];
+			offset += real_count;
+			continue;
+		}
+		auto key = ycsb_unique_keys_out_h_[i];
+		for (auto j = 0; j < real_count; ++j) {
+			auto txn_id = ycsb_update_results_h_sorted_[offset++].txn_id;
+			ycsb_db->get_ycsb_cpu()[key].txn_id = txn_id;
+		}
+	}
+#endif
 }
 
 void SUBStreamHandle::detect_ycsb() {
-	CUDA_CHECK(cudaMemcpyAsync(ycsb_query_d_, ycsb_query_h_,
-		batch_size_ * sizeof(YCSB_query), cudaMemcpyHostToDevice,ycsb_stream_));
-
 	flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
 		batch_size_ * YCSB_REQ_PER_TXN,
 		ycsb_query_d_,
@@ -546,18 +563,26 @@ void SUBStreamHandle::detect_ycsb() {
 		ycsb_unique_keys_counts_out_d_, ycsb_num_unique_out_d_,
 		batch_size_ * YCSB_REQ_PER_TXN, ycsb_stream_);
 
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_num_unique_out_h_,ycsb_num_unique_out_d_,
+		sizeof(uint32_t),cudaMemcpyDeviceToHost,ycsb_stream_));
+
 	mask_ycsb_popular_key_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
 		ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
-		ycsb_unique_keys_counts_out_d_, popular_ycsb_threshold);
+		ycsb_unique_keys_counts_out_d_, ycsb_unique_keys_counts_out_filter_d_,
+		popular_ycsb_threshold);
 
 	CUDA_CHECK(cudaEventRecord(mask_ycsb_popular_key_event,ycsb_stream_));
-}
 
-bool SUBStreamHandle::is_this_key_popular(
-	const uint32_t *data,
-	uint32_t size,
-	const uint32_t target) {
-	return std::find(data, data + size, target) != data + size;
+	CUDA_CHECK(cudaStreamWaitEvent(copy_stream_, mask_ycsb_popular_key_event, 0));
+
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_out_h_,ycsb_unique_keys_out_d_,
+		ycsb_num_unique_out_h_[0]*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_h_,ycsb_unique_keys_counts_out_d_,
+		ycsb_num_unique_out_h_[0]*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_filter_h_,ycsb_unique_keys_counts_out_filter_d_,
+		ycsb_num_unique_out_h_[0]*sizeof(uint32_t),cudaMemcpyDeviceToHost,copy_stream_));
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_update_results_h_sorted_,ycsb_update_results_d_sorted_,
+		batch_size_ * YCSB_REQ_PER_TXN*sizeof(SUBStream_ycsb_update_tuple),cudaMemcpyDeviceToHost,copy_stream_));
 }
 
 __global__ void flatten_customer_updates_kernel(
@@ -673,7 +698,6 @@ __global__ void SUBStream_execute_customer_kernel(
 		}
 	}
 
-	// 处理热点 (count > 1)
 	cooperative_groups::thread_block_tile<32> warp =
 			cooperative_groups::tiled_partition<32>(cooperative_groups::this_thread_block());
 
@@ -791,13 +815,13 @@ __global__ void mask_ycsb_popular_key_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
 	uint32_t *counts,
+	uint32_t *counts_filter,
 	uint32_t freq_threshold) {
 	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
 	if (idx >= num_unique[0]) return;
-	auto key = unique_keys[idx];
 	auto count = counts[idx];
 	if (count > freq_threshold) {
-		counts[idx] = 0;
+		counts_filter[idx] = 0;
 	}
 }
 
@@ -826,6 +850,7 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
 	uint32_t *counts,
+	uint32_t *counts_filter,
 	uint32_t *offsets,
 	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
 	YCSB_Table *ycsb_table) {
@@ -838,14 +863,16 @@ __global__ void SUBStream_execute_ycsb_kernel(
 
 	uint32_t row_id = 0;
 	uint32_t count = 0;
+	uint32_t filter_count = 0;
 	uint32_t offset_start = 0;
 
 	if ((warpGlobalID << 5) + laneID < *num_unique) {
 		row_id = unique_keys[(warpGlobalID << 5) + laneID];
 		count = counts[(warpGlobalID << 5) + laneID];
+		filter_count = counts_filter[(warpGlobalID << 5) + laneID];
 		offset_start = offsets[(warpGlobalID << 5) + laneID];
 
-		if (count == 1 && row_id != 0xffffffff) {
+		if (filter_count > 0 && count == 1 && row_id != 0xffffffff) {
 			ycsb_table[row_id].txn_id = sorted_ycsb_vals[offset_start].txn_id;
 		}
 	}
@@ -853,7 +880,7 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	cooperative_groups::thread_block_tile<32> warp =
 			cooperative_groups::tiled_partition<32>(cooperative_groups::this_thread_block());
 
-	auto res = warp.ballot(count > 1 && row_id != 0xffffffff);
+	auto res = warp.ballot(count > 1 && row_id != 0xffffffff && filter_count > 0);
 	while (res > 0) {
 		auto task_rank = __ffs(res) - 1;
 		auto cur_row_id = warp.shfl(row_id, task_rank);
