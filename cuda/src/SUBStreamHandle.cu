@@ -139,8 +139,8 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMalloc(&ycsb_offsets_d_,
 			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 		popular_keys_size_ = batch_size_ * YCSB_REQ_PER_TXN;
-		CUDA_CHECK(cudaMallocHost(&popular_ycsb_key_h_,popular_keys_size_*sizeof(uint64_t)));
-		CUDA_CHECK(cudaMalloc(&popular_ycsb_key_d_,popular_keys_size_*sizeof(uint64_t)));
+		CUDA_CHECK(cudaMallocHost(&popular_ycsb_key_h_,popular_keys_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&popular_ycsb_key_d_,popular_keys_size_*sizeof(uint32_t)));
 
 		cub::DeviceRadixSort::SortPairs(
 			ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
@@ -399,7 +399,7 @@ void SUBStreamHandle::clear_auxiliary_struct() {
 		CUDA_CHECK(cudaMemsetAsync(ycsb_num_runs_d_out_, 0,
 			sizeof(uint32_t), copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(popular_ycsb_key_d_,0,
-			popular_keys_size_*sizeof(uint64_t),copy_stream_));
+			popular_keys_size_*sizeof(uint32_t),copy_stream_));
 	} else {
 	}
 }
@@ -506,7 +506,7 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
 		auto txn_id = query.txn_id;
 		for (auto j = 0; j < YCSB_REQ_PER_TXN; ++j) {
 			auto key = query.requests[j].key;
-			if (!is_this_key_popular(key)) {
+			if (!is_this_key_popular(popular_ycsb_key_h_, popular_keys_size_, key)) {
 				continue;
 			}
 			auto op = query.requests[j].op;
@@ -525,10 +525,14 @@ void SUBStreamHandle::detect_ycsb() {
 		}
 	}
 	CUDA_CHECK(cudaMemcpyAsync(popular_ycsb_key_d_,popular_ycsb_key_h_,
-		popular_keys_size_*sizeof(uint64_t),cudaMemcpyHostToDevice,copy_stream_));
+		popular_keys_size_*sizeof(uint32_t),cudaMemcpyHostToDevice,copy_stream_));
 }
 
-bool SUBStreamHandle::is_this_key_popular(const uint64_t key) {
+bool SUBStreamHandle::is_this_key_popular(
+	const uint32_t *data,
+	uint32_t size,
+	const uint32_t target) {
+	return std::find(data, data + size, target) != data + size;
 }
 
 __global__ void flatten_customer_updates_kernel(
@@ -788,8 +792,8 @@ __global__ void SUBStream_execute_stock_kernel(
 }
 
 __device__ bool is_this_key_popular(
-	uint64_t key,
-	uint64_t *popular_keys,
+	uint32_t key,
+	uint32_t *popular_keys,
 	uint32_t popular_keys_size) {
 	for (auto i = 0; i < popular_keys_size; ++i) {
 		if (key == popular_keys[i]) {
@@ -802,7 +806,7 @@ __device__ bool is_this_key_popular(
 __global__ void flatten_ycsb_detect_kernel(
 	int batch_size,
 	YCSB_query *ycsb_query,
-	uint64_t *popular_keys) {
+	uint32_t *popular_keys) {
 	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
 	if (idx >= batch_size) return;
 

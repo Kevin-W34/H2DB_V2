@@ -9,7 +9,6 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 
-// #define SUBSTREAM_POPULAR_FREQ 100
 #define SUBSTREAM_POPULAR_KEY_MASK 0xffffffff
 
 struct alignas(16) SUBStream_Txn_Aux {
@@ -247,12 +246,15 @@ private:
 	void ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db);
 
 	uint32_t popular_keys_size_{0};
-	uint64_t *popular_ycsb_key_h_{nullptr};
-	uint64_t *popular_ycsb_key_d_{nullptr};
+	uint32_t *popular_ycsb_key_h_{nullptr};
+	uint32_t *popular_ycsb_key_d_{nullptr};
 
 	void detect_ycsb();
 
-	bool is_this_key_popular(uint64_t key);
+	bool is_this_key_popular(
+		const uint32_t *data,
+		uint32_t size,
+		uint32_t target);
 };
 
 __global__ void flatten_customer_updates_kernel(
@@ -306,14 +308,15 @@ __global__ void SUBStream_execute_stock_kernel(
 	SUBStream_stock_update_tuple *sorted_stock_vals,
 	STOCK_Table *stock_table);
 
-__device__ bool is_this_key_popular(uint64_t key,
-	uint64_t *popular_keys,
+__device__ bool is_this_key_popular(
+	uint32_t key,
+	uint32_t *popular_keys,
 	uint32_t popular_keys_size);
 
 __global__ void flatten_ycsb_detect_kernel(
 	int batch_size,
 	YCSB_query *ycsb_query,
-	uint64_t *popular_keys);
+	uint32_t *popular_keys);
 
 __global__ void flatten_ycsb_updates_kernel(
 	int batch_size,

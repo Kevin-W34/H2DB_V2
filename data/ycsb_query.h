@@ -14,7 +14,7 @@ enum class YCSB_OP {
 
 // 单个操作请求
 struct alignas(16) YCSB_Request {
-	uint64_t key; // 操作的主键
+	uint32_t key; // 操作的主键
 	YCSB_OP op; // 操作类型 (Read/Update)
 	uint32_t field_id; // 操作的字段 ID (通常 YCSB 读写所有字段或特定字段)
 };
