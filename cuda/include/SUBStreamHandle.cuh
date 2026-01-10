@@ -252,7 +252,14 @@ private:
 
 	uint32_t popular_keys_size_{0};
 	uint32_t *popular_ycsb_key_h_{nullptr};
-	uint32_t *popular_ycsb_key_d_{nullptr};
+	uint32_t *aux_ycsb_key_h_{nullptr};
+
+	struct YCSBKeyFreq {
+		uint32_t key;
+		uint32_t freq;
+	};
+
+	YCSBKeyFreq *aux_ycsb_key_freq_h_{nullptr};
 
 	void detect_ycsb();
 

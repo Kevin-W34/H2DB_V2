@@ -141,7 +141,9 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 			batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
 		popular_keys_size_ = SUBSTREAM_POPULAR_KEY_MAX_SIZE;
 		CUDA_CHECK(cudaMallocHost(&popular_ycsb_key_h_,popular_keys_size_*sizeof(uint32_t)));
-		CUDA_CHECK(cudaMalloc(&popular_ycsb_key_d_,popular_keys_size_*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMallocHost(&aux_ycsb_key_h_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+		CUDA_CHECK(cudaMallocHost(&aux_ycsb_key_freq_h_,batch_size_*YCSB_REQ_PER_TXN*sizeof(uint32_t)));
+
 
 		cub::DeviceRadixSort::SortPairs(
 			ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
@@ -240,7 +242,8 @@ SUBStreamHandle::~SUBStreamHandle() {
 		CUDA_CHECK(cudaFree(ycsb_counts_d_));
 		CUDA_CHECK(cudaFree(ycsb_offsets_d_));
 		CUDA_CHECK(cudaFreeHost(popular_ycsb_key_h_));
-		CUDA_CHECK(cudaFree(popular_ycsb_key_d_));
+		CUDA_CHECK(cudaFreeHost(aux_ycsb_key_h_));
+		CUDA_CHECK(cudaFreeHost(aux_ycsb_key_freq_h_));
 
 		CUDA_CHECK(cudaFree(ycsb_sort_temp_storage_));
 		CUDA_CHECK(cudaFree(ycsb_reduce_temp_storage_));
@@ -401,8 +404,6 @@ void SUBStreamHandle::clear_auxiliary_struct() {
 			batch_size_*YCSB_REQ_PER_TXN * sizeof(uint32_t), copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(ycsb_num_runs_d_out_, 0,
 			sizeof(uint32_t), copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(popular_ycsb_key_d_,0xff,
-			popular_keys_size_*sizeof(uint32_t),copy_stream_));
 	} else {
 	}
 }
@@ -530,61 +531,41 @@ void SUBStreamHandle::detect_ycsb() {
 	// 	}
 	// }
 	// std::sort(popular_ycsb_key_h_, popular_ycsb_key_h_ + popular_keys_size_);
-	std::vector<uint32_t> keys;
-	keys.reserve(batch_size_ * YCSB_REQ_PER_TXN);
-	auto keys_cnt = 0;
+
+	uint32_t keys_cnt = 0;
 	for (uint32_t i = 0; i < batch_size_; ++i) {
 		const auto &q = ycsb_query_h_[i];
 		for (uint32_t j = 0; j < YCSB_REQ_PER_TXN; ++j) {
 			if (q.requests[j].op == YCSB_OP::UPDATE) {
-				keys.push_back(q.requests[j].key);
-				++keys_cnt;
+				aux_ycsb_key_h_[keys_cnt++] = q.requests[j].key;
 			}
 		}
 	}
 
-	if (keys_cnt == 0) {
-		// 没有 UPDATE，直接把全哨兵拷到 device
-		CUDA_CHECK(cudaMemcpyAsync(
-			popular_ycsb_key_d_, popular_ycsb_key_h_,
-			popular_keys_size_ * sizeof(uint32_t),
-			cudaMemcpyHostToDevice, copy_stream_));
-		return;
-	}
 
 	// 3) sort 后线性统计频次（比 unordered_map 更 cache-friendly，且确定性强）
-	std::sort(keys.begin(), keys.end());
+	std::sort(aux_ycsb_key_h_, aux_ycsb_key_h_ + keys_cnt);
 
-	struct KeyFreq {
-		uint32_t key;
-		uint32_t freq;
-	};
-	std::vector<KeyFreq> freqs;
-	freqs.reserve(std::min<size_t>(keys.size(), 4096));
-
-	for (size_t i = 0; i < keys.size();) {
-		size_t j = i + 1;
-		while (j < keys.size() && keys[j] == keys[i]) ++j;
-		uint32_t f = static_cast<uint32_t>(j - i);
+	uint32_t freq_cnt = 0;
+	for (auto i = 0; i < keys_cnt;) {
+		uint32_t j = i + 1;
+		while (j < keys_cnt && aux_ycsb_key_h_[j] == aux_ycsb_key_h_[i]) ++j;
+		uint32_t f = j - i;
 		if (f >= SUBSTREAM_POPULAR_FREQ) {
-			freqs.push_back(KeyFreq{keys[i], f});
+			aux_ycsb_key_freq_h_[freq_cnt++] = YCSBKeyFreq{aux_ycsb_key_h_[i], f};
 		}
 		i = j;
 	}
 
-	if (!freqs.empty()) {
+	if (freq_cnt) {
 		// 4) 取 Top-K（partial_sort 即可）
-		const size_t K = std::min<size_t>(popular_keys_size_, freqs.size());
+		const size_t K = std::min<size_t>(popular_keys_size_, freq_cnt);
 		std::partial_sort(
-			freqs.begin(), freqs.begin() + K, freqs.end(),
-			[](const KeyFreq &a, const KeyFreq &b) {
+			aux_ycsb_key_freq_h_, aux_ycsb_key_freq_h_, aux_ycsb_key_freq_h_ + keys_cnt,
+			[](const YCSBKeyFreq &a, const YCSBKeyFreq &b) {
 				if (a.freq != b.freq) return a.freq > b.freq;
-				return a.key < b.key; // tie-break，保证确定性
+				return a.key < b.key;
 			});
-
-		for (size_t i = 0; i < K; ++i) {
-			popular_ycsb_key_h_[i] = freqs[i].key;
-		}
 	}
 }
 
