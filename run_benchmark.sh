@@ -251,8 +251,8 @@ main() {
     check_prerequisites
 
     log_info "Starting Benchmark Suite..."
-#    run_ycsb_experiments
-    run_tpcc_experiments
+    run_ycsb_experiments
+#    run_tpcc_experiments
     log_info "All benchmarks completed."
 }
 
