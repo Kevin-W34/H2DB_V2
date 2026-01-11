@@ -39,7 +39,7 @@
           </excludedPaths>
         </serverdata>
       </paths>
-      <paths name="Remote Host (6c004c27-e976-4c91-8c32-654e55c97dba)">
+      <paths name="Remote Host (25fe1890-5599-46fc-974e-912262d61269)">
         <serverdata>
           <mappings>
             <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" />

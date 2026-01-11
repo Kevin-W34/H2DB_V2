@@ -27,13 +27,13 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	WorkloadConfig config{};
 	config.selected_cc = LTPG;
 	config.scale_factor = 1;
-	config.num_threads = 32;
+	config.num_threads = 16;
 	config.duration_seconds = 10;
-	config.benchmark = TPCC;
+	config.benchmark = YCSB;
 	config.use_gpu = true;
 	config.batch_size = 65536;
 	config.txn_rate = 0.5;
-	config.txn_dist = 0.9;
+	config.txn_dist = 0.5;
 	config.read_ratio = 0.5;
 	config.gpu_device_cnt = 1;
 	config.gpu_device_id[0] = 0;

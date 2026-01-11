@@ -29,7 +29,8 @@ readonly COLOR_TIME="\033[36m"    # Cyan (用于时间显示)
 
 # === 核心测试参数 ===
 readonly DURATION=10
-readonly OVERHEAD=1  # 预估额外开销(秒)
+# [修改] 将预估开销改为 2秒 (1秒系统开销 + 1秒 sleep) 以保证初始 ETA 准确
+readonly OVERHEAD=2
 
 readonly THREAD_LIST=(1 4 8 16) # 1 4 8 16 32
 readonly CPU_CC_IDS=()  # 0 3 5
@@ -147,13 +148,10 @@ run_test() {
     # 策略：如果是第一个测试，还没历史数据，用预估值；否则用历史平均值
     if [ "$CURRENT_TEST_INDEX" -le 1 ]; then
         # 初始猜测：用户设定的 Duration + 预估 5秒的数据加载/初始化 OverHead
-        # 注意：对于 TPC-C SF=32，这里的 5 可能还是太小，但这只是第一次显示的数值，之后会自动修正
         local initial_overhead=5
         estimated_seconds_left=$((tests_left * (DURATION + initial_overhead)))
     else
         # 核心逻辑：(已过去的总时间 / 已完成的测试数) * 剩余测试数
-        # 注意：CURRENT_TEST_INDEX 在上面已经+1了，代表"正在运行的第N个"，
-        # 所以已完成的是 CURRENT_TEST_INDEX - 1
         avg_time_per_test=$(( elapsed_seconds / (CURRENT_TEST_INDEX - 1) ))
 
         # 为了防止 avg 为 0 (极快的情况)，设置最小兜底
@@ -231,6 +229,11 @@ run_test() {
         echo "---------------------------------------------------" >> "$filepath"
         echo "End Time: $(date)" >> "$filepath"
     fi
+
+    # === [修改] 强制休眠 1 秒 (Dry Run 除外) ===
+    if [ "$DRY_RUN" -eq 0 ]; then
+        sleep 1
+    fi
 }
 
 # === 5. 实验定义 ===
@@ -239,10 +242,10 @@ run_ycsb_experiments() {
     if [ "$COUNT_MODE" -eq 0 ]; then log_info "=== Starting YCSB Experiments ==="; fi
     local bench_type=1
     local sfs=(1)
-    local read_ratios=(0.1 0.5 1.0)
+    local read_ratios=(0.1 0.5 0.9)
     local txn_dists=(0.1 0.5 0.9)
 
-    # CPU - 修复：添加长度判断
+    # CPU
     if [ ${#CPU_CC_IDS[@]} -gt 0 ]; then
         for cc in "${CPU_CC_IDS[@]}"; do
             for thd in "${THREAD_LIST[@]}"; do
@@ -257,11 +260,10 @@ run_ycsb_experiments() {
         done
     fi
 
-    # GPU - 修复：虽然现在不为空，但建议也加上判断以防万一
+    # GPU
     local gpu_batches=(512 1024 2048 4096 8192 16384 32768 65536)
     if [ ${#GPU_CC_IDS[@]} -gt 0 ]; then
         for cc in "${GPU_CC_IDS[@]}"; do
-            # ... (内部循环保持不变) ...
              for thd in "${THREAD_LIST[@]}"; do
                 for sf in "${sfs[@]}"; do
                     for rr in "${read_ratios[@]}"; do
