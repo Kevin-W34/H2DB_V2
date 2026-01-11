@@ -39,7 +39,8 @@ readonly GPU_CC_IDS=(7 9 11) # 7 8 9 11
 TOTAL_TESTS=0
 CURRENT_TEST_INDEX=0
 COUNT_MODE=0
-
+# === 新增：精准计时变量 ===
+REAL_START_TIME=0
 # === 3. 辅助函数 ===
 
 format_time() {
@@ -133,15 +134,44 @@ run_test() {
         return
     fi
 
-    # 运行模式：计算并打印 ETA
+    # 2. 运行模式：计算更精准的 ETA
     ((CURRENT_TEST_INDEX+=1))
 
-    local tests_left=$((TOTAL_TESTS - CURRENT_TEST_INDEX))
-    local seconds_left=$((tests_left * (DURATION + OVERHEAD)))
-    local eta_str=$(format_time "$seconds_left")
+    local tests_left=$((TOTAL_TESTS - CURRENT_TEST_INDEX + 1)) # +1 包含当前正在准备运行的这一项
+    local current_time=$(date +%s)
+    local elapsed_seconds=$((current_time - REAL_START_TIME))
+
+    local avg_time_per_test=0
+    local estimated_seconds_left=0
+
+    # 策略：如果是第一个测试，还没历史数据，用预估值；否则用历史平均值
+    if [ "$CURRENT_TEST_INDEX" -le 1 ]; then
+        # 初始猜测：用户设定的 Duration + 预估 5秒的数据加载/初始化 OverHead
+        # 注意：对于 TPC-C SF=32，这里的 5 可能还是太小，但这只是第一次显示的数值，之后会自动修正
+        local initial_overhead=5
+        estimated_seconds_left=$((tests_left * (DURATION + initial_overhead)))
+    else
+        # 核心逻辑：(已过去的总时间 / 已完成的测试数) * 剩余测试数
+        # 注意：CURRENT_TEST_INDEX 在上面已经+1了，代表"正在运行的第N个"，
+        # 所以已完成的是 CURRENT_TEST_INDEX - 1
+        avg_time_per_test=$(( elapsed_seconds / (CURRENT_TEST_INDEX - 1) ))
+
+        # 为了防止 avg 为 0 (极快的情况)，设置最小兜底
+        if [ "$avg_time_per_test" -le 0 ]; then avg_time_per_test=1; fi
+
+        estimated_seconds_left=$((tests_left * avg_time_per_test))
+    fi
+
+    local eta_str=$(format_time "$estimated_seconds_left")
     local percent=$(( (CURRENT_TEST_INDEX * 100) / TOTAL_TESTS ))
 
-    log_time ">>> Progress: [${CURRENT_TEST_INDEX}/${TOTAL_TESTS}] (${percent}%) | ETA: ${eta_str} remaining"
+    # 额外显示一个 AVG 指标，让你知道当前平均每个跑多久
+    local avg_display=""
+    if [ "$CURRENT_TEST_INDEX" -gt 1 ]; then
+        avg_display="| Avg: ${avg_time_per_test}s/test"
+    fi
+
+    log_time ">>> Progress: [${CURRENT_TEST_INDEX}/${TOTAL_TESTS}] (${percent}%) | ETA: ${eta_str} ${avg_display}"
 
     local bench_type=$1
     local cc=$2
@@ -326,7 +356,8 @@ main() {
 
     # Step 2: 正常运行模式
     COUNT_MODE=0
-
+    # === 新增：初始化真实开始时间 ===
+    REAL_START_TIME=$(date +%s)
     # 打印执行计划摘要
     local plan_msg=""
     if [ "$ENABLE_TPCC" -eq 1 ] && [ "$ENABLE_YCSB" -eq 1 ]; then plan_msg="TPC-C & YCSB";
@@ -337,7 +368,7 @@ main() {
     log_info "================================================"
     log_info "Execution Plan: $plan_msg"
     log_info "Total Tests:    $TOTAL_TESTS"
-    log_info "Estimated Time: $total_time_str"
+    log_info "Starting Execution..."
     log_info "================================================"
     echo ""
 
