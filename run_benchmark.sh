@@ -2,15 +2,17 @@
 
 # ==============================================================================
 # Script Name: run_benchmarks.sh
-# Description: H2DB 自动化基准测试套件 (TPC-C & YCSB)
+# Description: H2DB 自动化基准测试套件 - 支持单独运行 TPC-C 或 YCSB 并包含 ETA
 # Author:      DevOps Engineer
 # ==============================================================================
 
 set -euo pipefail
 
 # === 全局变量初始化 ===
-# 必须放在最前面，防止未定义错误
 DRY_RUN=0
+# 默认不单独选中，如果都为0，则代表全跑
+ENABLE_TPCC=0
+ENABLE_YCSB=0
 
 readonly EXECUTABLE="./cmake-build-release/H2DB"
 readonly BASE_OUTPUT_DIR="results"
@@ -23,54 +25,72 @@ readonly COLOR_RESET="\033[0m"
 readonly COLOR_INFO="\033[32m"    # Green
 readonly COLOR_WARN="\033[33m"    # Yellow
 readonly COLOR_ERR="\033[31m"     # Red
+readonly COLOR_TIME="\033[36m"    # Cyan (用于时间显示)
 
 # === 核心测试参数 ===
 readonly DURATION=10
-readonly THREAD_LIST=(1 4 8 16 32)
-readonly CPU_CC_IDS=() # 0 3 5
+readonly OVERHEAD=1  # 预估额外开销(秒)
+
+readonly THREAD_LIST=(1 4 8 16) # 1 4 8 16 32
+readonly CPU_CC_IDS=()  # 0 3 5
 readonly GPU_CC_IDS=(7 9 11) # 7 8 9 11
 
-# === 3. 辅助函数 (Helper Functions) ===
+# === 进度统计变量 ===
+TOTAL_TESTS=0
+CURRENT_TEST_INDEX=0
+COUNT_MODE=0
 
-# [修复点 1] 安全的日志函数
-# 逻辑：总是输出到屏幕。只有当 OUTPUT_DIR 存在时，才写入文件。
+# === 3. 辅助函数 ===
+
+format_time() {
+    local T=$1
+    local H=$((T/3600))
+    local M=$(( (T%3600)/60 ))
+    local S=$((T%60))
+    printf "%02dh:%02dm:%02ds" $H $M $S
+}
+
 log_info() {
+    if [ "$COUNT_MODE" -eq 1 ]; then return; fi
     local msg="[INFO] $(date +'%Y-%m-%d %H:%M:%S') - $1"
     echo -e "${COLOR_INFO}${msg}${COLOR_RESET}"
-    if [ -d "$OUTPUT_DIR" ]; then
-        echo "$msg" >> "$MASTER_LOG"
-    fi
+    if [ -d "$OUTPUT_DIR" ]; then echo "$msg" >> "$MASTER_LOG"; fi
+}
+
+log_time() {
+    local msg="$1"
+    echo -e "${COLOR_TIME}${msg}${COLOR_RESET}"
 }
 
 log_warn() {
+    if [ "$COUNT_MODE" -eq 1 ]; then return; fi
     local msg="[WARN] $(date +'%Y-%m-%d %H:%M:%S') - $1"
     echo -e "${COLOR_WARN}${msg}${COLOR_RESET}"
-    if [ -d "$OUTPUT_DIR" ]; then
-        echo "$msg" >> "$MASTER_LOG"
-    fi
+    if [ -d "$OUTPUT_DIR" ]; then echo "$msg" >> "$MASTER_LOG"; fi
 }
 
 log_error() {
     local msg="[ERROR] $(date +'%Y-%m-%d %H:%M:%S') - $1"
     echo -e "${COLOR_ERR}${msg}${COLOR_RESET}" >&2
-    if [ -d "$OUTPUT_DIR" ]; then
-        echo "$msg" >> "$MASTER_LOG"
-    fi
+    if [ -d "$OUTPUT_DIR" ]; then echo "$msg" >> "$MASTER_LOG"; fi
 }
 
-# [修复点 2] 清理函数防报错
 cleanup() {
     local exit_code=$?
+
+    # 修改：如果是正常退出(0)且在计数模式，才静默返回
+    if [ "$COUNT_MODE" -eq 1 ] && [ $exit_code -eq 0 ]; then return; fi
+
     if [ $exit_code -ne 0 ]; then
-        # 只有在非 Dry-run 且目录存在时才提示检查日志
         if [ "$DRY_RUN" -eq 0 ] && [ -d "$OUTPUT_DIR" ]; then
             log_warn "Script interrupted or failed with code $exit_code."
             log_warn "Check logs in: $OUTPUT_DIR"
+        else
+            # 即使是 Dry Run 或者 计数模式崩溃，也要打印错误到屏幕
+            echo -e "${COLOR_ERR}[ERROR] Script failed with exit code $exit_code${COLOR_RESET}" >&2
         fi
     else
-        if [ "$DRY_RUN" -eq 0 ]; then
-            log_info "Script finished successfully."
-        fi
+        if [ "$DRY_RUN" -eq 0 ]; then log_info "Script finished successfully."; fi
     fi
 }
 trap cleanup EXIT
@@ -79,13 +99,11 @@ check_prerequisites() {
     if [ "$DRY_RUN" -eq 0 ]; then
         mkdir -p "$OUTPUT_DIR"
         touch "$MASTER_LOG"
-
         if [ ! -f "$EXECUTABLE" ]; then
             log_error "Executable not found at: $EXECUTABLE"
             exit 1
         fi
     else
-        # Dry Run 模式下不创建目录，仅打印提示
         log_info "Dry Run Mode: Skipping directory creation."
     fi
 }
@@ -95,13 +113,36 @@ usage() {
 Usage: $(basename "$0") [OPTIONS]
 Options:
   -h, --help      Show this help message
+  --tpcc          Run only TPC-C benchmarks
+  --ycsb          Run only YCSB benchmarks
   -d, --dry-run   Print commands without executing
+
+Examples:
+  ./run_benchmarks.sh --tpcc          # Run only TPC-C
+  ./run_benchmarks.sh --ycsb --dry-run # Dry run YCSB only
+  ./run_benchmarks.sh                 # Run both (Default)
 EOF
 }
 
 # === 4. 核心执行逻辑 ===
 
 run_test() {
+    # 统计模式：只计数
+    if [ "$COUNT_MODE" -eq 1 ]; then
+        ((TOTAL_TESTS+=1))
+        return
+    fi
+
+    # 运行模式：计算并打印 ETA
+    ((CURRENT_TEST_INDEX+=1))
+
+    local tests_left=$((TOTAL_TESTS - CURRENT_TEST_INDEX))
+    local seconds_left=$((tests_left * (DURATION + OVERHEAD)))
+    local eta_str=$(format_time "$seconds_left")
+    local percent=$(( (CURRENT_TEST_INDEX * 100) / TOTAL_TESTS ))
+
+    log_time ">>> Progress: [${CURRENT_TEST_INDEX}/${TOTAL_TESTS}] (${percent}%) | ETA: ${eta_str} remaining"
+
     local bench_type=$1
     local cc=$2
     local gpu=$3
@@ -124,16 +165,13 @@ run_test() {
 
     local filepath="${OUTPUT_DIR}/${filename}"
 
-    # [修改点] Running 日志现在包含完整参数列表
-    log_info "Running: $bench_name | CC=$cc | GPU=$gpu | Thd=$thd | SF=$sf | Batch=$batch | Rate=$t_rate | Dist=$t_dist | Read=$r_ratio | Dur=$DURATION"
+    log_info "Running: $bench_name | CC=$cc | GPU=$gpu | Thd=$thd | SF=$sf | Dur=$DURATION"
 
-    # [修改点] Dry Run 打印完整的参数列表
     if [ "$DRY_RUN" -eq 1 ]; then
-        echo "  [DRY-RUN CMD] $EXECUTABLE --benchmark $bench_type --cc $cc --use-gpu $gpu --threads $thd --scale-factor $sf --batch-size $batch --txn-rate $t_rate --txn-dist $t_dist --read-ratio $r_ratio --duration $DURATION"
+        echo "  [DRY-RUN CMD] $EXECUTABLE ..."
         return
     fi
 
-    # 正常执行逻辑
     {
         echo "Command: $EXECUTABLE --benchmark $bench_type --cc $cc --use-gpu $gpu --threads $thd --scale-factor $sf --batch-size $batch --txn-rate $t_rate --txn-dist $t_dist --read-ratio $r_ratio --duration $DURATION"
         echo "Start Time: $(date)"
@@ -153,7 +191,6 @@ run_test() {
         --read-ratio "$r_ratio" \
         --duration "$DURATION" \
         >> "$filepath" 2>&1
-
     local status=$?
     set -e
 
@@ -166,94 +203,147 @@ run_test() {
     fi
 }
 
-# === 5. 实验编排 ===
+# === 5. 实验定义 ===
 
 run_ycsb_experiments() {
-    log_info "=== Starting YCSB Experiments ==="
+    if [ "$COUNT_MODE" -eq 0 ]; then log_info "=== Starting YCSB Experiments ==="; fi
     local bench_type=1
     local sfs=(1)
-    local read_ratios=(0.0 0.5 0.9)
-    local txn_dists=(0.0 0.5 0.9)
+    local read_ratios=(0.1 0.5 1.0)
+    local txn_dists=(0.1 0.5 0.9)
 
-    # CPU
-    for cc in "${CPU_CC_IDS[@]}"; do
-        for thd in "${THREAD_LIST[@]}"; do
-            for sf in "${sfs[@]}"; do
-                for rr in "${read_ratios[@]}"; do
-                    for dist in "${txn_dists[@]}"; do
-                        run_test "$bench_type" "$cc" 0 "$thd" "$sf" 0 0.5 "$dist" "$rr"
-                      done
-                done
-            done
-        done
-    done
-
-    # GPU
-    local gpu_batches=(512 1024 2048 4096 8192)
-    for cc in "${GPU_CC_IDS[@]}"; do
-        for thd in "${THREAD_LIST[@]}"; do
-            for sf in "${sfs[@]}"; do
-                for rr in "${read_ratios[@]}"; do
-                    for dist in "${txn_dists[@]}"; do
-                        for batch in "${gpu_batches[@]}"; do
-                            run_test "$bench_type" "$cc" 1 "$thd" "$sf" "$batch" 0.5 "$dist" "$rr"
+    # CPU - 修复：添加长度判断
+    if [ ${#CPU_CC_IDS[@]} -gt 0 ]; then
+        for cc in "${CPU_CC_IDS[@]}"; do
+            for thd in "${THREAD_LIST[@]}"; do
+                for sf in "${sfs[@]}"; do
+                    for rr in "${read_ratios[@]}"; do
+                        for dist in "${txn_dists[@]}"; do
+                            run_test "$bench_type" "$cc" 0 "$thd" "$sf" 0 0.5 "$dist" "$rr"
                         done
                     done
                 done
             done
         done
-    done
-}
+    fi
 
-run_tpcc_experiments() {
-    log_info "=== Starting TPC-C Experiments ==="
-    local bench_type=0
-    local txn_rates=(0 0.5 1.0)
-    local tpcc_sfs=(8 16 32 64)
+    # GPU - 修复：虽然现在不为空，但建议也加上判断以防万一
     local gpu_batches=(512 1024 2048 4096 8192 16384 32768 65536)
-
-    # CPU
-    for cc in "${CPU_CC_IDS[@]}"; do
-        for thd in "${THREAD_LIST[@]}"; do
-            for sf in "${tpcc_sfs[@]}"; do
-                for rate in "${txn_rates[@]}"; do
-                    run_test "$bench_type" "$cc" 0 "$thd" "$sf" 0 "$rate" 0.5 0.5
-                done
-            done
-        done
-    done
-
-    # GPU
-    for cc in "${GPU_CC_IDS[@]}"; do
-        for thd in "${THREAD_LIST[@]}"; do
-            for sf in "${tpcc_sfs[@]}"; do
-                for batch in "${gpu_batches[@]}"; do
-                    for rate in "${txn_rates[@]}"; do
-                        run_test "$bench_type" "$cc" 1 "$thd" "$sf" "$batch" "$rate" 0.5 0.5
+    if [ ${#GPU_CC_IDS[@]} -gt 0 ]; then
+        for cc in "${GPU_CC_IDS[@]}"; do
+            # ... (内部循环保持不变) ...
+             for thd in "${THREAD_LIST[@]}"; do
+                for sf in "${sfs[@]}"; do
+                    for rr in "${read_ratios[@]}"; do
+                        for dist in "${txn_dists[@]}"; do
+                            for batch in "${gpu_batches[@]}"; do
+                                run_test "$bench_type" "$cc" 1 "$thd" "$sf" "$batch" 0.5 "$dist" "$rr"
+                            done
+                        done
                     done
                 done
             done
         done
-    done
+    fi
+}
+
+run_tpcc_experiments() {
+    if [ "$COUNT_MODE" -eq 0 ]; then log_info "=== Starting TPC-C Experiments ==="; fi
+    local bench_type=0
+    local txn_rates=(0.5) # 0 0.5 1.0
+    local tpcc_sfs=(32)  # 8 16 32 64
+    local tpcc_gpu_batches=(512 1024 2048 4096 8192 16384 32768 65536)
+
+    # CPU
+    if [ ${#CPU_CC_IDS[@]} -gt 0 ]; then
+        for cc in "${CPU_CC_IDS[@]}"; do
+            for thd in "${THREAD_LIST[@]}"; do
+                for sf in "${tpcc_sfs[@]}"; do
+                    for rate in "${txn_rates[@]}"; do
+                        run_test "$bench_type" "$cc" 0 "$thd" "$sf" 0 "$rate" 0.5 0.5
+                    done
+                done
+            done
+        done
+    fi
+
+    # GPU
+    if [ ${#GPU_CC_IDS[@]} -gt 0 ]; then
+        for cc in "${GPU_CC_IDS[@]}"; do
+            for thd in "${THREAD_LIST[@]}"; do
+                for sf in "${tpcc_sfs[@]}"; do
+                    for batch in "${tpcc_gpu_batches[@]}"; do
+                        for rate in "${txn_rates[@]}"; do
+                            run_test "$bench_type" "$cc" 1 "$thd" "$sf" "$batch" "$rate" 0.5 0.5
+                        done
+                    done
+                done
+            done
+        done
+    fi
+}
+
+# 调度器：根据 flags 决定跑哪个
+run_scheduler() {
+    if [ "$ENABLE_YCSB" -eq 1 ]; then
+        run_ycsb_experiments
+    fi
+    if [ "$ENABLE_TPCC" -eq 1 ]; then
+        run_tpcc_experiments
+    fi
 }
 
 # === 6. 主程序入口 ===
 
 main() {
+    # 参数解析
     while [[ $# -gt 0 ]]; do
         case $1 in
             -h|--help) usage; exit 0 ;;
+            --tpcc) ENABLE_TPCC=1; shift ;;
+            --ycsb) ENABLE_YCSB=1; shift ;;
             -d|--dry-run) DRY_RUN=1; log_warn "Dry-run mode enabled."; shift ;;
             *) log_error "Unknown option: $1"; usage; exit 1 ;;
         esac
     done
 
+    # 默认逻辑：如果都没选，就全选
+    if [ "$ENABLE_TPCC" -eq 0 ] && [ "$ENABLE_YCSB" -eq 0 ]; then
+        ENABLE_TPCC=1
+        ENABLE_YCSB=1
+        log_info "No specific benchmark selected. Running ALL."
+    fi
+
     check_prerequisites
 
-    log_info "Starting Benchmark Suite..."
-    run_ycsb_experiments
-#    run_tpcc_experiments
-    log_info "All benchmarks completed."
+    # Step 1: 统计模式 (只计算用户选择的 workloads)
+    log_info "Calculating workload..."
+    COUNT_MODE=1
+    run_scheduler
+
+    local total_seconds=$((TOTAL_TESTS * (DURATION + OVERHEAD)))
+    local total_time_str=$(format_time "$total_seconds")
+
+    # Step 2: 正常运行模式
+    COUNT_MODE=0
+
+    # 打印执行计划摘要
+    local plan_msg=""
+    if [ "$ENABLE_TPCC" -eq 1 ] && [ "$ENABLE_YCSB" -eq 1 ]; then plan_msg="TPC-C & YCSB";
+    elif [ "$ENABLE_TPCC" -eq 1 ]; then plan_msg="TPC-C ONLY";
+    elif [ "$ENABLE_YCSB" -eq 1 ]; then plan_msg="YCSB ONLY"; fi
+
+    echo ""
+    log_info "================================================"
+    log_info "Execution Plan: $plan_msg"
+    log_info "Total Tests:    $TOTAL_TESTS"
+    log_info "Estimated Time: $total_time_str"
+    log_info "================================================"
+    echo ""
+
+    run_scheduler
+
+    log_info "Benchmarks completed."
 }
 
 main "$@"
