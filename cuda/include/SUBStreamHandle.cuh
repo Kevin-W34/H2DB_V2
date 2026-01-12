@@ -4,6 +4,7 @@
 #define SUBSTREAMHANDLE_CUH
 
 #include <unordered_map>
+#include <vector>
 
 #include "tpcc_config.h"
 #include "tpcc_schema.h"
@@ -12,6 +13,7 @@
 #include "GPUDatabase.cuh"
 
 #define ENABLE_SSSR 1
+
 #define EVENT_STATISTICS 1
 
 #define SUBSTREAM_POPULAR_KEY_MASK 0xffffffff
@@ -266,10 +268,25 @@ private:
 	uint32_t *ycsb_unique_keys_counts_out_h_{nullptr};
 	uint32_t *ycsb_unique_keys_counts_out_filter_h_{nullptr};
 	uint32_t *ycsb_num_unique_out_h_{nullptr};
+
 	void detect_ycsb();
 
 #ifdef EVENT_STATISTICS
+	cudaEvent_t start_flatten_cust, stop_flatten_cust;
+	cudaEvent_t start_prepare_cust, stop_prepare_cust;
+	cudaEvent_t start_exec_cust, stop_exec_cust;
 
+	cudaEvent_t start_flatten_stock, stop_flatten_stock;
+	cudaEvent_t start_prepare_stock, stop_prepare_stock;
+	cudaEvent_t start_exec_stock, stop_exec_stock;
+
+	std::vector<double> time_flatten_cust;
+	std::vector<double> time_prepare_cust;
+	std::vector<double> time_exec_cust;
+
+	std::vector<double> time_flatten_stock;
+	std::vector<double> time_prepare_stock;
+	std::vector<double> time_exec_stock;
 #endif
 };
 

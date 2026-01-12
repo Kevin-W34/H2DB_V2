@@ -9,7 +9,7 @@
 #include "tpcc_random.h"
 #include "gpu_interface.h"
 
-#define LATENCY_STATISTICS 1
+// #define LATENCY_STATISTICS 1
 
 template<typename HeaderPolicy>
 class TPCCCpuWorker : public Worker {
