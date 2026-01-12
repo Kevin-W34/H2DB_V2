@@ -355,7 +355,7 @@ void SUBStreamHandle::print_stats() {
 			double p90 = time_flatten_cust[static_cast<size_t>(n * 0.90)];
 			double p99 = time_flatten_cust[static_cast<size_t>(n * 0.99)];
 
-			std::cout << "  [SUBStreamHandle] flatten cust Latency -> P50: " << p50
+			std::cout << "  [SUBStreamHandle] flatten cust Latency (us) -> P50: " << p50
 					<< ", P90: " << p90
 					<< ", P99: " << p99
 					<< ", Max: " << time_flatten_cust.back() << std::endl;
@@ -365,7 +365,7 @@ void SUBStreamHandle::print_stats() {
 			p90 = time_prepare_cust[static_cast<size_t>(n * 0.90)];
 			p99 = time_prepare_cust[static_cast<size_t>(n * 0.99)];
 
-			std::cout << "  [SUBStreamHandle] prepare cust Latency -> P50: " << p50
+			std::cout << "  [SUBStreamHandle] prepare cust Latency (us) -> P50: " << p50
 					<< ", P90: " << p90
 					<< ", P99: " << p99
 					<< ", Max: " << time_prepare_cust.back() << std::endl;
@@ -375,7 +375,7 @@ void SUBStreamHandle::print_stats() {
 			p90 = time_exec_cust[static_cast<size_t>(n * 0.90)];
 			p99 = time_exec_cust[static_cast<size_t>(n * 0.99)];
 
-			std::cout << "  [SUBStreamHandle] exec cust Latency -> P50: " << p50
+			std::cout << "  [SUBStreamHandle] exec cust Latency (us) -> P50: " << p50
 					<< ", P90: " << p90
 					<< ", P99: " << p99
 					<< ", Max: " << time_exec_cust.back() << std::endl;
@@ -390,7 +390,7 @@ void SUBStreamHandle::print_stats() {
 				p90 = time_flatten_stock[static_cast<size_t>(n * 0.90)];
 				p99 = time_flatten_stock[static_cast<size_t>(n * 0.99)];
 
-				std::cout << "  [SUBStreamHandle] flatten stock Latency -> P50: " << p50
+				std::cout << "  [SUBStreamHandle] flatten stock Latency (us) -> P50: " << p50
 						<< ", P90: " << p90
 						<< ", P99: " << p99
 						<< ", Max: " << time_flatten_stock.back() << std::endl;
@@ -400,7 +400,7 @@ void SUBStreamHandle::print_stats() {
 				p90 = time_prepare_stock[static_cast<size_t>(n * 0.90)];
 				p99 = time_prepare_stock[static_cast<size_t>(n * 0.99)];
 
-				std::cout << "  [SUBStreamHandle] prepare stock Latency -> P50: " << p50
+				std::cout << "  [SUBStreamHandle] prepare stock Latency (us) -> P50: " << p50
 						<< ", P90: " << p90
 						<< ", P99: " << p99
 						<< ", Max: " << time_prepare_stock.back() << std::endl;
@@ -410,7 +410,7 @@ void SUBStreamHandle::print_stats() {
 				p90 = time_exec_stock[static_cast<size_t>(n * 0.90)];
 				p99 = time_exec_stock[static_cast<size_t>(n * 0.99)];
 
-				std::cout << "  [SUBStreamHandle] exec stock Latency -> P50: " << p50
+				std::cout << "  [SUBStreamHandle] exec stock Latency (us) -> P50: " << p50
 						<< ", P90: " << p90
 						<< ", P99: " << p99
 						<< ", Max: " << time_exec_stock.back() << std::endl;
