@@ -17,8 +17,6 @@ set(CMAKE_CUDA_ARCHITECTURES 60)
 #set(CMAKE_CUDA_ARCHITECTURES 89)
 #set(CMAKE_CUDA_ARCHITECTURES 120)
 
-# --- [新增] 打印当前选择的 CUDA 架构 ---
-# message(STATUS ...) 会在终端输出类似 "-- 当前选定的 CUDA 架构: 60 61" 的信息
 if(CMAKE_CUDA_ARCHITECTURES)
     message(STATUS "------------------------------------------------")
     message(STATUS "【配置信息】当前选定的 CUDA 架构: ${CMAKE_CUDA_ARCHITECTURES}")

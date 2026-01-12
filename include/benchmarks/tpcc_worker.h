@@ -9,6 +9,8 @@
 #include "tpcc_random.h"
 #include "gpu_interface.h"
 
+#define LATENCY_STATISTICS 1
+
 template<typename HeaderPolicy>
 class TPCCCpuWorker : public Worker {
 public:
@@ -30,6 +32,9 @@ public:
 				<< ", aborts: " << stats_.aborts << std::endl;
 		std::cout << "    avg gen time    : " << stats_.gen_time / total_txns << "ns" << std::endl;
 		std::cout << "    avg exec time   : " << stats_.exec_time / total_txns << "μs" << std::endl;
+#ifdef LATENCY_STATISTICS
+		stats_.print_latencies();
+#endif
 	}
 
 protected:
@@ -45,7 +50,9 @@ protected:
 			// 2. 生成随机事务类型
 			const auto txn_type = rng_.Uniform(1, 100);
 			bool commit = false;
-
+#ifdef LATENCY_STATISTICS
+			auto start = std::chrono::high_resolution_clock::now();
+#endif
 			cc_manager_->begin();
 			if (txn_type <= 50) {
 				GenNeworder();
@@ -66,7 +73,14 @@ protected:
 			if (cc_manager_->should_reset_memory()) {
 				ResetMemoryPool();
 			}
+#ifdef LATENCY_STATISTICS
+			auto stop = std::chrono::high_resolution_clock::now();
+			stats_.latencies.push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
+#endif
 		}
+#ifdef LATENCY_STATISTICS
+		stats_.sort_latencies();
+#endif
 		stats_.commits = cc_manager_->get_commit();
 		stats_.aborts = cc_manager_->get_abort();
 	}
@@ -257,7 +271,6 @@ protected:
 
 		auto stop = std::chrono::high_resolution_clock::now();
 		stats_.exec_time += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
-
 		return true; // Commit
 	}
 
@@ -454,6 +467,9 @@ public:
 		std::cout << "    avg exec txn time   : " << stats_.exec_time / total_txns << "μs" << std::endl;
 		std::cout << "    avg gen batch time  : " << stats_.gen_time / 1'000 / batch_cnt_ << "μs" << std::endl;
 		std::cout << "    avg exec batch time : " << stats_.exec_time / batch_cnt_ << "μs" << std::endl;
+#ifdef LATENCY_STATISTICS
+		stats_.print_latencies();
+#endif
 	}
 
 protected:
@@ -499,6 +515,10 @@ protected:
 			stats_.gen_time += std::chrono::duration_cast<std::chrono::nanoseconds>(flag - start).count();
 			stats_.exec_time += std::chrono::duration_cast<std::chrono::microseconds>(stop - flag).count();
 
+#ifdef LATENCY_STATISTICS
+			stats_.batch_latencies.
+					push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
+#endif
 			stats_.commits += commit_cnt_;
 			stats_.aborts += abort_cnt_;
 
@@ -513,6 +533,9 @@ protected:
 			neworder_queries_.clear();
 			payment_queries_.clear();
 		}
+#ifdef LATENCY_STATISTICS
+		stats_.sort_latencies();
+#endif
 	}
 
 	void GenNeworder() {

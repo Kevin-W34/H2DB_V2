@@ -12,6 +12,7 @@
 #include "GPUDatabase.cuh"
 
 #define ENABLE_SSSR 1
+#define EVENT_STATISTICS 1
 
 #define SUBSTREAM_POPULAR_KEY_MASK 0xffffffff
 #define SUBSTREAM_POPULAR_KEY_THRESHOLD 8
@@ -266,6 +267,10 @@ private:
 	uint32_t *ycsb_unique_keys_counts_out_filter_h_{nullptr};
 	uint32_t *ycsb_num_unique_out_h_{nullptr};
 	void detect_ycsb();
+
+#ifdef EVENT_STATISTICS
+
+#endif
 };
 
 __global__ void flatten_customer_updates_kernel(
