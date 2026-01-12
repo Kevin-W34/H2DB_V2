@@ -482,28 +482,6 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 
 		CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
-	} else if (config_.benchmark == YCSB) {
-		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
-
-#ifndef ENABLE_SSSR
-		flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-			batch_size_ * YCSB_REQ_PER_TXN,
-			ycsb_query_d_,
-			ycsb_results_d_,
-			txn_aux_d_, ycsb_update_keys_d_,
-			ycsb_update_results_d_);
-#endif
-		prepare_ycsb_kernel();
-
-		SUBStream_execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-			ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
-			ycsb_unique_keys_counts_out_d_, ycsb_unique_keys_counts_out_filter_d_,
-			ycsb_offsets_d_,
-			ycsb_update_results_d_sorted_, ycsb_db->get_ycsb());
-
-		ycsb_async_cpu_process(ycsb_db);
-
-		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 #ifdef EVENT_STATISTICS
 		float temp_ms = 0.0f;
 
@@ -527,6 +505,28 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 			time_exec_stock.push_back(temp_ms * 1000.0);
 		}
 #endif
+	} else if (config_.benchmark == YCSB) {
+		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
+
+#ifndef ENABLE_SSSR
+		flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+			batch_size_ * YCSB_REQ_PER_TXN,
+			ycsb_query_d_,
+			ycsb_results_d_,
+			txn_aux_d_, ycsb_update_keys_d_,
+			ycsb_update_results_d_);
+#endif
+		prepare_ycsb_kernel();
+
+		SUBStream_execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+			ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
+			ycsb_unique_keys_counts_out_d_, ycsb_unique_keys_counts_out_filter_d_,
+			ycsb_offsets_d_,
+			ycsb_update_results_d_sorted_, ycsb_db->get_ycsb());
+
+		ycsb_async_cpu_process(ycsb_db);
+
+		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	} else {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
