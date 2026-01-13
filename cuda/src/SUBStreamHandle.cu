@@ -355,6 +355,15 @@ void SUBStreamHandle::print_stats() {
 			<< ", P90: " << p90
 			<< ", P99: " << p99
 			<< ", Max: " << time_exec.back() << std::endl;
+	n = time_cpu_exec.size();
+	p50 = time_cpu_exec[static_cast<size_t>(n * 0.50)];
+	p90 = time_cpu_exec[static_cast<size_t>(n * 0.90)];
+	p99 = time_cpu_exec[static_cast<size_t>(n * 0.99)];
+
+	std::cout << "  [SUBStreamHandle] cpu exec Latency (us) -> P50: " << p50
+			<< ", P90: " << p90
+			<< ", P99: " << p99
+			<< ", Max: " << time_cpu_exec.back() << std::endl;
 
 	if (batch_cnt_ > 0) {
 		if (config_.benchmark == TPCC) {
@@ -427,6 +436,7 @@ void SUBStreamHandle::print_stats() {
 						<< ", P99: " << p99
 						<< ", Max: " << time_exec_stock.back() << std::endl;
 			}
+			PrintOverlapAnalysis(profile_history);
 		} else {
 		}
 	}
@@ -439,6 +449,8 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 #ifdef EVENT_STATISTICS
+		BatchProfile current_profile;
+		current_profile.t_flatten_cust_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_flatten_cust,customer_stream_));
 #endif
 		flatten_customer_updates_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
@@ -452,6 +464,7 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 #endif
 		if (neworder_size_ > 0) {
 #ifdef EVENT_STATISTICS
+			current_profile.t_flatten_stock_start = std::chrono::high_resolution_clock::now();
 			CUDA_CHECK(cudaEventRecord(start_flatten_stock,stock_stream_));
 #endif
 			flatten_stock_updates_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
@@ -468,6 +481,7 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 		prepare_tpcc_kernel();
 
 #ifdef EVENT_STATISTICS
+		current_profile.t_exec_cust_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_exec_cust,customer_stream_));
 #endif
 		SUBStream_execute_customer_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
@@ -479,6 +493,7 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 #endif
 		if (neworder_size_ > 0) {
 #ifdef EVENT_STATISTICS
+			current_profile.t_exec_stock_start = std::chrono::high_resolution_clock::now();
 			CUDA_CHECK(cudaEventRecord(start_exec_stock,stock_stream_));
 #endif
 			SUBStream_execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
@@ -489,33 +504,44 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 			CUDA_CHECK(cudaEventRecord(stop_exec_stock,stock_stream_));
 #endif
 		}
-
+#ifdef EVENT_STATISTICS
+		current_profile.t_cpu_active_start = std::chrono::high_resolution_clock::now();
+#endif
 		tpcc_async_cpu_process(tpcc_db);
-
+#ifdef EVENT_STATISTICS
+		current_profile.t_cpu_active_end = std::chrono::high_resolution_clock::now();
+#endif
 		CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 #ifdef EVENT_STATISTICS
+		current_profile.t_sync_end = std::chrono::high_resolution_clock::now();
+
 		float temp_ms = 0.0f;
 
 		cudaEventElapsedTime(&temp_ms, start_flatten_cust, stop_flatten_cust);
 		time_flatten_cust.push_back(temp_ms * 1000.0);
+		current_profile.gpu_flatten_cust = temp_ms * 1000.0;
 
 		cudaEventElapsedTime(&temp_ms, start_prepare_cust, stop_prepare_cust);
 		time_prepare_cust.push_back(temp_ms * 1000.0);
 
 		cudaEventElapsedTime(&temp_ms, start_exec_cust, stop_exec_cust);
 		time_exec_cust.push_back(temp_ms * 1000.0);
+		current_profile.gpu_exec_cust = temp_ms * 1000.0;
 
 		if (neworder_size_ > 0) {
 			cudaEventElapsedTime(&temp_ms, start_flatten_stock, stop_flatten_stock);
 			time_flatten_stock.push_back(temp_ms * 1000.0);
+			current_profile.gpu_flatten_stock = temp_ms * 1000.0;
 
 			cudaEventElapsedTime(&temp_ms, start_prepare_stock, stop_prepare_stock);
 			time_prepare_stock.push_back(temp_ms * 1000.0);
 
 			cudaEventElapsedTime(&temp_ms, start_exec_stock, stop_exec_stock);
 			time_exec_stock.push_back(temp_ms * 1000.0);
+			current_profile.gpu_exec_stock = temp_ms * 1000.0;
 		}
+		profile_history.push_back(current_profile);
 #endif
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
@@ -691,6 +717,9 @@ void SUBStreamHandle::prepare_ycsb_kernel() {
 }
 
 void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
+#ifdef EVENT_STATISTICS
+	auto start = std::chrono::high_resolution_clock::now();
+#endif
 	auto i = 0, j = 0;
 	auto tbl_warehouse = tpcc_db->get_warehouse_cpu();
 	auto tbl_district = tpcc_db->get_district_cpu();
@@ -727,6 +756,11 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 		tbl_warehouse[w_id].W_YTD += h_amount;
 		tbl_district[w_id * DIST_PER_WH + d_id].D_YTD += h_amount;
 	}
+#ifdef EVENT_STATISTICS
+	auto stop = std::chrono::high_resolution_clock::now();
+	auto dur = std::chrono::duration_cast<std::chrono::microseconds>(stop - start);
+	time_cpu_exec.push_back(dur.count());
+#endif
 }
 
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {

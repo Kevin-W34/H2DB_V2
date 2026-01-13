@@ -3,6 +3,8 @@
 #ifndef SUBSTREAMHANDLE_CUH
 #define SUBSTREAMHANDLE_CUH
 
+#include <algorithm>
+#include <chrono>
 #include <vector>
 
 #include "tpcc_config.h"
@@ -289,6 +291,159 @@ private:
 	std::vector<double> time_prepare_stock;
 	std::vector<double> time_exec_stock;
 	std::vector<double> time_exec;
+	std::vector<double> time_cpu_exec;
+
+	struct BatchProfile {
+		// --- CPU 时间戳 (Anchors) ---
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_flatten_cust_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_flatten_stock_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_exec_cust_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_exec_stock_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_cpu_active_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_cpu_active_end;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_sync_end;
+
+		double gpu_flatten_cust = 0.0f;
+		double gpu_exec_cust = 0.0f;
+		double gpu_flatten_stock = 0.0f;
+		double gpu_exec_stock = 0.0f;
+
+		// --- 辅助计算属性 ---
+		long long cpu_active_us() const {
+			return std::chrono::duration_cast<std::chrono::microseconds>(t_cpu_active_end - t_cpu_active_start).count();
+		}
+
+		long long total_batch_us() const {
+			return std::chrono::duration_cast<std::chrono::microseconds>(t_sync_end - t_flatten_cust_start).count();
+		}
+	};
+
+	// 全局或类成员变量，用于存储所有 Batch 的历史数据
+	std::vector<BatchProfile> profile_history;
+
+	double GetPercentile(std::vector<double> &data, double percentile) {
+		if (data.empty()) return 0.0;
+		std::sort(data.begin(), data.end());
+		size_t index = static_cast<size_t>(percentile * (data.size() - 1));
+		return data[index];
+	}
+
+	void PrintOverlapAnalysis(const std::vector<BatchProfile> &history) {
+		if (history.empty()) {
+			std::cout << "[HOTS-STAT] No batch data recorded." << std::endl;
+			return;
+		}
+
+		// ---------------------------------------------------------
+		// 1. 数据聚合与预处理 (Data Aggregation)
+		// ---------------------------------------------------------
+		std::vector<double> v_cpu_active, v_gpu_total, v_total_wall;
+		std::vector<double> v_gpu_flat_cust, v_gpu_exec_cust;
+		std::vector<double> v_gpu_flat_stock, v_gpu_exec_stock;
+
+		for (const auto &p: history) {
+			// GPU 时间单位换算: ms -> us
+			double g_total = (p.gpu_flatten_cust + p.gpu_exec_cust +
+			                  p.gpu_flatten_stock + p.gpu_exec_stock) * 1000.0;
+
+			v_cpu_active.push_back((double) p.cpu_active_us());
+			v_gpu_total.push_back(g_total);
+			v_total_wall.push_back((double) p.total_batch_us());
+
+			v_gpu_flat_cust.push_back(p.gpu_flatten_cust * 1000.0);
+			v_gpu_exec_cust.push_back(p.gpu_exec_cust * 1000.0);
+			v_gpu_flat_stock.push_back(p.gpu_flatten_stock * 1000.0);
+			v_gpu_exec_stock.push_back(p.gpu_exec_stock * 1000.0);
+		}
+
+		// ---------------------------------------------------------
+		// 2. 打印延迟分布 (Latency Distribution P50/P90/P99)
+		// ---------------------------------------------------------
+		std::cout << "\n================= HOTS PERFORMANCE METRICS (N=" << history.size() << ") =================" <<
+				std::endl;
+		std::cout << std::fixed << std::setprecision(1);
+		std::cout << std::left << std::setw(25) << "Metric (us)"
+				<< std::setw(12) << "P50"
+				<< std::setw(12) << "P90"
+				<< std::setw(12) << "P99" << std::endl;
+		std::cout << "-------------------------------------------------------------" << std::endl;
+
+		auto print_row = [this](std::string label, std::vector<double> &v) {
+			std::cout << std::left << std::setw(25) << label
+					<< std::setw(12) << GetPercentile(v, 0.50)
+					<< std::setw(12) << GetPercentile(v, 0.90)
+					<< std::setw(12) << GetPercentile(v, 0.99) << std::endl;
+		};
+
+		print_row("GPU Total (Kernel)", v_gpu_total);
+		print_row("GPU Flatten (Cust)", v_gpu_flat_cust);
+		print_row("GPU Exec (Cust)", v_gpu_exec_cust);
+		print_row("GPU Exec (Stock)", v_gpu_exec_stock);
+		std::cout << "-------------------------------------------------------------" << std::endl;
+		print_row("CPU Active (Hot)", v_cpu_active);
+		std::cout << "-------------------------------------------------------------" << std::endl;
+		print_row("Total Wall Clock", v_total_wall);
+
+		// ---------------------------------------------------------
+		// 3. 流水线重叠分析 (Co-Execution Overlap Analysis) - 取最新的 Batch
+		// ---------------------------------------------------------
+		const auto &last = history.back();
+		double last_cpu_us = (double) last.cpu_active_us();
+		double last_gpu_us = v_gpu_total.back();
+		double last_wall_us = (double) last.total_batch_us();
+		double theoretical_sum = last_cpu_us + last_gpu_us;
+		double saved_time = theoretical_sum - last_wall_us;
+
+		// 修正：如果 saved_time 计算结果极其微小或负数(由于计时误差)，修正为0
+		if (saved_time < 0) saved_time = 0;
+
+		std::cout << "\n================= CO-EXECUTION ANALYSIS (LATEST BATCH) ===============" << std::endl;
+		std::cout << "Theoretical Serial Time : " << theoretical_sum << " us (CPU + GPU)" << std::endl;
+		std::cout << "Actual Measured Time    : " << last_wall_us << " us (End - Start)" << std::endl;
+		std::cout << "Time Hidden by Pipeline : " << saved_time << " us" << std::endl;
+
+		double overlap_ratio = (saved_time / theoretical_sum) * 100.0;
+		std::cout << "Overlap Efficiency      : " << overlap_ratio << "%" << std::endl;
+
+		// ---------------------------------------------------------
+		// 4. ASCII 甘特图 (Visual Timeline)
+		// ---------------------------------------------------------
+		std::cout << "\n================= TIMELINE VISUALIZATION (MICROSECONDS) ==============" << std::endl;
+
+		// 以 flatten_cust_start 为 T0
+		auto t0 = last.t_flatten_cust_start;
+
+		auto get_offset = [&](auto t) {
+			return std::chrono::duration_cast<std::chrono::microseconds>(t - t0).count();
+		};
+
+		long long t_gpu_start_offset = 0; // 假设 GPU work 从 batch start 开始
+		long long t_gpu_end_offset = (long long) last_gpu_us;
+
+		long long t_cpu_start_offset = get_offset(last.t_cpu_active_start);
+		long long t_cpu_end_offset = get_offset(last.t_cpu_active_end);
+		long long t_total_end = get_offset(last.t_sync_end);
+
+		// 简单的比例缩放，假设控制台宽度 100 字符 = Total Time
+		double scale = 80.0 / (double) t_total_end;
+
+		auto draw_bar = [&](long long start, long long end, char symbol, std::string label) {
+			int start_pos = (int) (start * scale);
+			int length = (int) ((end - start) * scale);
+			if (length < 1) length = 1; // 至少显示一个字符
+
+			std::cout << std::left << std::setw(12) << label << " |";
+			for (int i = 0; i < start_pos; ++i) std::cout << " ";
+			for (int i = 0; i < length; ++i) std::cout << symbol;
+			std::cout << " (" << (end - start) << " us)" << std::endl;
+		};
+
+		draw_bar(t_gpu_start_offset, t_gpu_end_offset, '=', "GPU Stream");
+		draw_bar(t_cpu_start_offset, t_cpu_end_offset, '#', "CPU Active");
+		draw_bar(0, t_total_end, '-', "Total Batch");
+
+		std::cout << std::endl;
+	}
 #endif
 };
 
