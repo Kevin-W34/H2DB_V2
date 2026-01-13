@@ -344,16 +344,28 @@ void SUBStreamHandle::print_stats() {
 		std::cout << "  [SUBStreamHandle] avg abort cnt : " << total_abort_cnt_ / batch_cnt_ << std::endl;
 	}
 #ifdef EVENT_STATISTICS
+	std::sort(time_exec.begin(), time_exec.end());
+
+	size_t n = time_exec.size();
+	double p50 = time_exec[static_cast<size_t>(n * 0.50)];
+	double p90 = time_exec[static_cast<size_t>(n * 0.90)];
+	double p99 = time_exec[static_cast<size_t>(n * 0.99)];
+
+	std::cout << "  [SUBStreamHandle] exec Latency (us) -> P50: " << p50
+			<< ", P90: " << p90
+			<< ", P99: " << p99
+			<< ", Max: " << time_exec.back() << std::endl;
+
 	if (batch_cnt_ > 0) {
 		if (config_.benchmark == TPCC) {
 			std::sort(time_flatten_cust.begin(), time_flatten_cust.end());
 			std::sort(time_prepare_cust.begin(), time_prepare_cust.end());
 			std::sort(time_exec_cust.begin(), time_exec_cust.end());
 
-			size_t n = time_flatten_cust.size();
-			double p50 = time_flatten_cust[static_cast<size_t>(n * 0.50)];
-			double p90 = time_flatten_cust[static_cast<size_t>(n * 0.90)];
-			double p99 = time_flatten_cust[static_cast<size_t>(n * 0.99)];
+			n = time_flatten_cust.size();
+			p50 = time_flatten_cust[static_cast<size_t>(n * 0.50)];
+			p90 = time_flatten_cust[static_cast<size_t>(n * 0.90)];
+			p99 = time_flatten_cust[static_cast<size_t>(n * 0.99)];
 
 			std::cout << "  [SUBStreamHandle] flatten cust Latency (us) -> P50: " << p50
 					<< ", P90: " << p90
@@ -531,6 +543,9 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
 	exec_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
+#ifdef EVENT_STATISTICS
+	time_exec.push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
+#endif
 	++batch_cnt_;
 	clear_auxiliary_struct();
 }

@@ -3,7 +3,6 @@
 #ifndef SUBSTREAMHANDLE_CUH
 #define SUBSTREAMHANDLE_CUH
 
-#include <unordered_map>
 #include <vector>
 
 #include "tpcc_config.h"
@@ -272,6 +271,8 @@ private:
 	void detect_ycsb();
 
 #ifdef EVENT_STATISTICS
+
+
 	cudaEvent_t start_flatten_cust, stop_flatten_cust;
 	cudaEvent_t start_prepare_cust, stop_prepare_cust;
 	cudaEvent_t start_exec_cust, stop_exec_cust;
@@ -287,6 +288,7 @@ private:
 	std::vector<double> time_flatten_stock;
 	std::vector<double> time_prepare_stock;
 	std::vector<double> time_exec_stock;
+	std::vector<double> time_exec;
 #endif
 };
 
