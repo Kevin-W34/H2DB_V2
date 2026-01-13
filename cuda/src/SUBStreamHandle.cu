@@ -642,7 +642,7 @@ void SUBStreamHandle::prepare_tpcc_kernel() {
 		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 	if (neworder_size_ > 0) {
 #ifdef EVENT_STATISTICS
-		current_profile.t_prepare_cust_start = std::chrono::high_resolution_clock::now();
+		current_profile.t_prepare_stock_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_prepare_stock,stock_stream_));
 #endif
 		cub::DeviceRadixSort::SortPairs(

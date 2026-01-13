@@ -415,42 +415,52 @@ private:
 		std::cout << "Overlap Efficiency      : " << overlap_ratio << "%" << std::endl;
 
 		// ---------------------------------------------------------
-		// 4. ASCII 甘特图 (Visual Timeline)
+		// 4. 数据导出 (Data Export for External Plotting)
 		// ---------------------------------------------------------
-		std::cout << "\n================= TIMELINE VISUALIZATION (MICROSECONDS) ==============" << std::endl;
+		std::cout << "\n================= TIMELINE DATA (CSV FORMAT) ==============" << std::endl;
+		std::cout << "Event_Label,Offset_us,Category" << std::endl; // CSV Header
 
-		// 以 flatten_cust_start 为 T0
+		// 定义 T0 (Batch Start)
 		auto t0 = last.t_flatten_cust_start;
 
+		// 辅助 lambda: 计算相对于 T0 的微秒偏移
 		auto get_offset = [&](auto t) {
 			return std::chrono::duration_cast<std::chrono::microseconds>(t - t0).count();
 		};
 
-		long long t_gpu_start_offset = 0; // 假设 GPU work 从 batch start 开始
-		long long t_gpu_end_offset = (long long) last_gpu_us;
+		// --- 1. 关键时间锚点 (CPU Anchors) ---
+		// 这些是 CPU 侧记录的绝对时间点，精确度最高
+		std::cout << "T0_Batch_Start," << 0 << ",Anchor" << std::endl;
+		std::cout << "T_Flatten_cust_Start," << get_offset(last.t_flatten_cust_start) << ",Anchor" << std::endl;
+		std::cout << "T_Flatten_Stock_Start," << get_offset(last.t_flatten_stock_start) << ",Anchor" << std::endl;
+		std::cout << "T_Prepare_Cust_Start," << get_offset(last.t_prepare_cust_start) << ",Anchor" << std::endl;
+		std::cout << "T_Prepare_Stock_Start," << get_offset(last.t_prepare_stock_start) << ",Anchor" << std::endl;
+		std::cout << "T_Exec_Cust_Start," << get_offset(last.t_exec_cust_start) << ",Anchor" << std::endl;
+		std::cout << "T_Exec_Stock_Start," << get_offset(last.t_exec_stock_start) << ",Anchor" << std::endl;
 
-		long long t_cpu_start_offset = get_offset(last.t_cpu_active_start);
-		long long t_cpu_end_offset = get_offset(last.t_cpu_active_end);
-		long long t_total_end = get_offset(last.t_sync_end);
+		// CPU Active Core 的精确起止时间
+		std::cout << "T_CPU_Active_Start," << get_offset(last.t_cpu_active_start) << ",CPU_Work" << std::endl;
+		std::cout << "T_CPU_Active_End," << get_offset(last.t_cpu_active_end) << ",CPU_Work" << std::endl;
 
-		// 简单的比例缩放，假设控制台宽度 100 字符 = Total Time
-		double scale = 80.0 / (double) t_total_end;
+		// Batch 结束时间
+		std::cout << "T_Sync_End," << get_offset(last.t_sync_end) << ",Anchor" << std::endl;
 
-		auto draw_bar = [&](long long start, long long end, char symbol, std::string label) {
-			int start_pos = (int) (start * scale);
-			int length = (int) ((end - start) * scale);
-			if (length < 1) length = 1; // 至少显示一个字符
+		// --- 2. GPU 阶段耗时 (Durations) ---
+		// 这些是 CUDA Event 测量的时长。在绘图软件中，你可以将这些长度“挂”在相应的 Start 锚点上。
+		// 注意：v_gpu_xxx.back() 获取的是最新一个 batch 的数据
+		std::cout << "Dur_GPU_Total," << v_gpu_total.back() << ",GPU_Duration" << std::endl;
+		std::cout << "Dur_GPU_Flatten_Cust," << v_gpu_flat_cust.back() << ",GPU_Duration" << std::endl;
+		std::cout << "Dur_GPU_Prepare_Cust," << v_gpu_prepare_cust.back() << ",GPU_Duration" << std::endl;
+		std::cout << "Dur_GPU_Exec_Cust," << v_gpu_exec_cust.back() << ",GPU_Duration" << std::endl;
+		std::cout << "Dur_GPU_Flatten_Stock," << v_gpu_flat_stock.back() << ",GPU_Duration" << std::endl;
+		std::cout << "Dur_GPU_Prepare_Stock," << v_gpu_prepare_stock.back() << ",GPU_Duration" << std::endl;
+		std::cout << "Dur_GPU_Exec_Stock," << v_gpu_exec_stock.back() << ",GPU_Duration" << std::endl;
 
-			std::cout << std::left << std::setw(12) << label << " |";
-			for (int i = 0; i < start_pos; ++i) std::cout << " ";
-			for (int i = 0; i < length; ++i) std::cout << symbol;
-			std::cout << " (" << (end - start) << " us)" << std::endl;
-		};
-
-		draw_bar(t_gpu_start_offset, t_gpu_end_offset, '=', "GPU Stream");
-		draw_bar(t_cpu_start_offset, t_cpu_end_offset, '#', "CPU Active");
-		draw_bar(0, t_total_end, '-', "Total Batch");
-
+		std::cout << "-------------------------------------------------------------" << std::endl;
+		std::cout << "Human Readable Summary:" << std::endl;
+		std::cout << "  - CPU Active Window: [" << get_offset(last.t_cpu_active_start)
+				<< ", " << get_offset(last.t_cpu_active_end) << "] us" << std::endl;
+		std::cout << "  - Batch Total Time : " << get_offset(last.t_sync_end) << " us" << std::endl;
 		std::cout << std::endl;
 	}
 #endif
