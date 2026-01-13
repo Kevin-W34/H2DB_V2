@@ -449,7 +449,7 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 #ifdef EVENT_STATISTICS
-		BatchProfile current_profile;
+
 		current_profile.t_flatten_cust_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_flatten_cust,customer_stream_));
 #endif
@@ -524,6 +524,7 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 
 		cudaEventElapsedTime(&temp_ms, start_prepare_cust, stop_prepare_cust);
 		time_prepare_cust.push_back(temp_ms * 1000.0);
+		current_profile.gpu_prepare_cust = temp_ms * 1000.0;
 
 		cudaEventElapsedTime(&temp_ms, start_exec_cust, stop_exec_cust);
 		time_exec_cust.push_back(temp_ms * 1000.0);
@@ -536,6 +537,7 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 
 			cudaEventElapsedTime(&temp_ms, start_prepare_stock, stop_prepare_stock);
 			time_prepare_stock.push_back(temp_ms * 1000.0);
+			current_profile.gpu_prepare_stock = temp_ms * 1000.0;
 
 			cudaEventElapsedTime(&temp_ms, start_exec_stock, stop_exec_stock);
 			time_exec_stock.push_back(temp_ms * 1000.0);
@@ -630,6 +632,7 @@ void SUBStreamHandle::clear_auxiliary_struct() {
 
 void SUBStreamHandle::prepare_tpcc_kernel() {
 #ifdef EVENT_STATISTICS
+	current_profile.t_prepare_cust_start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaEventRecord(start_prepare_cust,customer_stream_));
 #endif
 	cub::DeviceRadixSort::SortPairs(
@@ -639,6 +642,7 @@ void SUBStreamHandle::prepare_tpcc_kernel() {
 		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 	if (neworder_size_ > 0) {
 #ifdef EVENT_STATISTICS
+		current_profile.t_prepare_cust_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_prepare_stock,stock_stream_));
 #endif
 		cub::DeviceRadixSort::SortPairs(

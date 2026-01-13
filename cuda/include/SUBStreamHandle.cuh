@@ -297,6 +297,8 @@ private:
 		// --- CPU 时间戳 (Anchors) ---
 		std::chrono::time_point<std::chrono::high_resolution_clock> t_flatten_cust_start;
 		std::chrono::time_point<std::chrono::high_resolution_clock> t_flatten_stock_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_prepare_cust_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_prepare_stock_start;
 		std::chrono::time_point<std::chrono::high_resolution_clock> t_exec_cust_start;
 		std::chrono::time_point<std::chrono::high_resolution_clock> t_exec_stock_start;
 		std::chrono::time_point<std::chrono::high_resolution_clock> t_cpu_active_start;
@@ -304,8 +306,10 @@ private:
 		std::chrono::time_point<std::chrono::high_resolution_clock> t_sync_end;
 
 		double gpu_flatten_cust = 0.0f;
-		double gpu_exec_cust = 0.0f;
 		double gpu_flatten_stock = 0.0f;
+		double gpu_prepare_cust = 0.0f;
+		double gpu_prepare_stock = 0.0f;
+		double gpu_exec_cust = 0.0f;
 		double gpu_exec_stock = 0.0f;
 
 		// --- 辅助计算属性 ---
@@ -320,6 +324,7 @@ private:
 
 	// 全局或类成员变量，用于存储所有 Batch 的历史数据
 	std::vector<BatchProfile> profile_history;
+	BatchProfile current_profile;
 
 	double GetPercentile(std::vector<double> &data, double percentile) {
 		if (data.empty()) return 0.0;
@@ -338,22 +343,23 @@ private:
 		// 1. 数据聚合与预处理 (Data Aggregation)
 		// ---------------------------------------------------------
 		std::vector<double> v_cpu_active, v_gpu_total, v_total_wall;
-		std::vector<double> v_gpu_flat_cust, v_gpu_exec_cust;
-		std::vector<double> v_gpu_flat_stock, v_gpu_exec_stock;
+		std::vector<double> v_gpu_flat_cust, v_gpu_prepare_cust, v_gpu_exec_cust;
+		std::vector<double> v_gpu_flat_stock, v_gpu_prepare_stock, v_gpu_exec_stock;
 
 		for (const auto &p: history) {
-			// GPU 时间单位换算: ms -> us
-			double g_total = (p.gpu_flatten_cust + p.gpu_exec_cust +
-			                  p.gpu_flatten_stock + p.gpu_exec_stock) * 1000.0;
+			double g_total = p.gpu_flatten_cust + p.gpu_prepare_cust + p.gpu_exec_cust +
+			                 p.gpu_flatten_stock + p.gpu_prepare_stock + p.gpu_exec_stock;
 
 			v_cpu_active.push_back((double) p.cpu_active_us());
 			v_gpu_total.push_back(g_total);
 			v_total_wall.push_back((double) p.total_batch_us());
 
-			v_gpu_flat_cust.push_back(p.gpu_flatten_cust * 1000.0);
-			v_gpu_exec_cust.push_back(p.gpu_exec_cust * 1000.0);
-			v_gpu_flat_stock.push_back(p.gpu_flatten_stock * 1000.0);
-			v_gpu_exec_stock.push_back(p.gpu_exec_stock * 1000.0);
+			v_gpu_flat_cust.push_back(p.gpu_flatten_cust);
+			v_gpu_prepare_cust.push_back(p.gpu_prepare_cust);
+			v_gpu_exec_cust.push_back(p.gpu_exec_cust);
+			v_gpu_flat_stock.push_back(p.gpu_flatten_stock);
+			v_gpu_prepare_stock.push_back(p.gpu_prepare_stock);
+			v_gpu_exec_stock.push_back(p.gpu_exec_stock);
 		}
 
 		// ---------------------------------------------------------
@@ -377,6 +383,9 @@ private:
 
 		print_row("GPU Total (Kernel)", v_gpu_total);
 		print_row("GPU Flatten (Cust)", v_gpu_flat_cust);
+		print_row("GPU Flatten (Stock)", v_gpu_flat_stock);
+		print_row("GPU Prepare (Cust)", v_gpu_prepare_cust);
+		print_row("GPU Prepare (Stock)", v_gpu_prepare_stock);
 		print_row("GPU Exec (Cust)", v_gpu_exec_cust);
 		print_row("GPU Exec (Stock)", v_gpu_exec_stock);
 		std::cout << "-------------------------------------------------------------" << std::endl;
