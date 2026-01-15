@@ -13,9 +13,9 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 
-#define ENABLE_SSSR 1
+// #define ENABLE_SSSR 1
 
-#define EVENT_STATISTICS 1
+// #define EVENT_STATISTICS 1
 
 #define SUBSTREAM_POPULAR_KEY_MASK 0xffffffff
 #define SUBSTREAM_POPULAR_KEY_THRESHOLD 8
@@ -56,6 +56,44 @@ struct alignas(16) SUBStream_ycsb_result {
 struct alignas(16) SUBStream_Result {
 	uint32_t commit_cnt;
 	uint32_t abort_cnt;
+};
+
+struct alignas(16) SUBStream_warehouse_update_tuple {
+	double w_ytd;
+	__host__ __device__
+	SUBStream_warehouse_update_tuple() : w_ytd(0.0f) {
+	}
+
+	__host__ __device__
+	SUBStream_warehouse_update_tuple(double d_balance)
+		: w_ytd(d_balance) {
+	}
+
+	__host__ __device__ __forceinline__
+	SUBStream_warehouse_update_tuple operator+(const SUBStream_warehouse_update_tuple &other) const {
+		SUBStream_warehouse_update_tuple sum;
+		sum.w_ytd = w_ytd + other.w_ytd;
+		return sum;
+	}
+};
+
+struct alignas(16) SUBStream_district_update_tuple {
+	double d_ytd;
+	__host__ __device__
+	SUBStream_district_update_tuple() : d_ytd(0.0f) {
+	}
+
+	__host__ __device__
+	SUBStream_district_update_tuple(double d_balance)
+		: d_ytd(d_balance) {
+	}
+
+	__host__ __device__ __forceinline__
+	SUBStream_district_update_tuple operator+(const SUBStream_district_update_tuple &other) const {
+		SUBStream_district_update_tuple sum;
+		sum.d_ytd = d_ytd + other.d_ytd;
+		return sum;
+	}
 };
 
 struct alignas(16) SUBStream_customer_update_tuple {
@@ -145,6 +183,8 @@ private:
 	cudaStream_t copy_stream_;
 	cudaStream_t exec_stream_;
 
+	cudaStream_t warehouse_stream_;
+	cudaStream_t district_stream_;
 	cudaStream_t customer_stream_;
 	cudaStream_t stock_stream_;
 	cudaStream_t ycsb_stream_;
@@ -185,6 +225,26 @@ private:
 	SUBStream_Txn_Aux *txn_aux_h_{nullptr};
 	SUBStream_Txn_Aux *txn_aux_d_{nullptr};
 
+	uint32_t *warehouse_update_keys_d_{nullptr};
+	uint32_t *warehouse_update_keys_d_sorted_{nullptr};
+	uint32_t *warehouse_update_keys_d_uni_{nullptr};
+	SUBStream_warehouse_update_tuple *warehouse_update_results_d_{nullptr};
+	SUBStream_warehouse_update_tuple *warehouse_update_results_d_sorted_{nullptr};
+	SUBStream_warehouse_update_tuple *warehouse_update_results_d_uni_{nullptr};
+	uint32_t *warehouse_num_runs_d_out_{nullptr};
+	uint32_t *warehouse_counts_d_{nullptr};
+	uint32_t *warehouse_offsets_d_{nullptr};
+
+	uint32_t *district_update_keys_d_{nullptr};
+	uint32_t *district_update_keys_d_sorted_{nullptr};
+	uint32_t *district_update_keys_d_uni_{nullptr};
+	SUBStream_district_update_tuple *district_update_results_d_{nullptr};
+	SUBStream_district_update_tuple *district_update_results_d_sorted_{nullptr};
+	SUBStream_district_update_tuple *district_update_results_d_uni_{nullptr};
+	uint32_t *district_num_runs_d_out_{nullptr};
+	uint32_t *district_counts_d_{nullptr};
+	uint32_t *district_offsets_d_{nullptr};
+
 	uint32_t *customer_update_keys_d_{nullptr};
 	uint32_t *customer_update_keys_d_sorted_{nullptr};
 	uint32_t *customer_update_keys_d_uni_{nullptr};
@@ -205,16 +265,28 @@ private:
 	uint32_t *stock_counts_d_{nullptr};
 	uint32_t *stock_offsets_d_{nullptr};
 
+	void *warehouse_sort_temp_storage_{nullptr};
+	size_t warehouse_sort_temp_storage_bytes_ = 0;
+	void *district_sort_temp_storage_{nullptr};
+	size_t district_sort_temp_storage_bytes_ = 0;
 	void *customer_sort_temp_storage_{nullptr};
 	size_t customer_sort_temp_storage_bytes_ = 0;
 	void *stock_sort_temp_storage_{nullptr};
 	size_t stock_sort_temp_storage_bytes_ = 0;
 
+	void *warehouse_reduce_temp_storage_{nullptr};
+	size_t warehouse_reduce_temp_storage_bytes_ = 0;
+	void *district_reduce_temp_storage_{nullptr};
+	size_t district_reduce_temp_storage_bytes_ = 0;
 	void *customer_reduce_temp_storage_{nullptr};
 	size_t customer_reduce_temp_storage_bytes_ = 0;
 	void *stock_reduce_temp_storage_{nullptr};
 	size_t stock_reduce_temp_storage_bytes_ = 0;
 
+	void *warehouse_scan_temp_storage_{nullptr};
+	size_t warehouse_scan_temp_storage_bytes_ = 0;
+	void *district_scan_temp_storage_{nullptr};
+	size_t district_scan_temp_storage_bytes_ = 0;
 	void *customer_scan_temp_storage_{nullptr};
 	size_t customer_scan_temp_storage_bytes_ = 0;
 	void *stock_scan_temp_storage_{nullptr};
@@ -274,7 +346,6 @@ private:
 
 #ifdef EVENT_STATISTICS
 
-
 	cudaEvent_t start_flatten_cust, stop_flatten_cust;
 	cudaEvent_t start_prepare_cust, stop_prepare_cust;
 	cudaEvent_t start_exec_cust, stop_exec_cust;
@@ -311,6 +382,16 @@ private:
 		double gpu_prepare_stock = 0.0f;
 		double gpu_exec_cust = 0.0f;
 		double gpu_exec_stock = 0.0f;
+
+		// --- [新增] GPU 相对开始时间 (Offset relative to GPU Start) ---
+		// 这将精确反映 GPU 实际上是什么时候开始跑这些 Kernel 的
+		double gpu_offset_start_flatten_cust = 0.0f; // 这里的基准通常为 0
+		double gpu_offset_start_prepare_cust = 0.0f;
+		double gpu_offset_start_exec_cust = 0.0f;
+
+		double gpu_offset_start_flatten_stock = 0.0f;
+		double gpu_offset_start_prepare_stock = 0.0f;
+		double gpu_offset_start_exec_stock = 0.0f;
 
 		// --- 辅助计算属性 ---
 		long long cpu_active_us() const {
@@ -418,53 +499,91 @@ private:
 		// 4. 数据导出 (Data Export for External Plotting)
 		// ---------------------------------------------------------
 		std::cout << "\n================= TIMELINE DATA (CSV FORMAT) ==============" << std::endl;
-		std::cout << "Event_Label,Offset_us,Category" << std::endl; // CSV Header
+		std::cout << "Event_Label,Offset_us,Category,Type" << std::endl; // 增加 Type 列区分 CPU/GPU
 
-		// 定义 T0 (Batch Start)
-		auto t0 = last.t_flatten_cust_start;
-
-		// 辅助 lambda: 计算相对于 T0 的微秒偏移
-		auto get_offset = [&](auto t) {
+		auto t0 = last.t_flatten_cust_start; // CPU 时间轴的 T0
+		auto get_cpu_offset = [&](auto t) {
 			return std::chrono::duration_cast<std::chrono::microseconds>(t - t0).count();
 		};
 
-		// --- 1. 关键时间锚点 (CPU Anchors) ---
-		// 这些是 CPU 侧记录的绝对时间点，精确度最高
-		std::cout << "T0_Batch_Start," << 0 << ",Anchor" << std::endl;
-		std::cout << "T_Flatten_cust_Start," << get_offset(last.t_flatten_cust_start) << ",Anchor" << std::endl;
-		std::cout << "T_Flatten_Stock_Start," << get_offset(last.t_flatten_stock_start) << ",Anchor" << std::endl;
-		std::cout << "T_Prepare_Cust_Start," << get_offset(last.t_prepare_cust_start) << ",Anchor" << std::endl;
-		std::cout << "T_Prepare_Stock_Start," << get_offset(last.t_prepare_stock_start) << ",Anchor" << std::endl;
-		std::cout << "T_Exec_Cust_Start," << get_offset(last.t_exec_cust_start) << ",Anchor" << std::endl;
-		std::cout << "T_Exec_Stock_Start," << get_offset(last.t_exec_stock_start) << ",Anchor" << std::endl;
+		// --- 1. CPU Launch Timeline (CPU 什么时候提交的命令) ---
+		std::cout << "CPU_Launch_Flatten_Cust," << get_cpu_offset(last.t_flatten_cust_start) << ",CPU_Launch,Point" <<
+				std::endl;
+		std::cout << "CPU_Launch_Flatten_Stock," << get_cpu_offset(last.t_flatten_stock_start) << ",CPU_Launch,Point" <<
+				std::endl;
+		std::cout << "CPU_Launch_Prepare_Cust," << get_cpu_offset(last.t_prepare_cust_start) << ",CPU_Launch,Point" <<
+				std::endl;
+		std::cout << "CPU_Launch_Prepare_Stock," << get_cpu_offset(last.t_prepare_stock_start) << ",CPU_Launch,Point" <<
+				std::endl;
+		std::cout << "CPU_Launch_Exec_Cust," << get_cpu_offset(last.t_exec_cust_start) << ",CPU_Launch,Point" <<
+				std::endl;
+		std::cout << "CPU_Launch_Exec_Stock," << get_cpu_offset(last.t_exec_stock_start) << ",CPU_Launch,Point" <<
+				std::endl;
 
-		// CPU Active Core 的精确起止时间
-		std::cout << "T_CPU_Active_Start," << get_offset(last.t_cpu_active_start) << ",CPU_Work" << std::endl;
-		std::cout << "T_CPU_Active_End," << get_offset(last.t_cpu_active_end) << ",CPU_Work" << std::endl;
+		// CPU Active Work
+		std::cout << "CPU_Active_Work_Start," << get_cpu_offset(last.t_cpu_active_start) << ",CPU_Work,Range_Start" <<
+				std::endl;
+		std::cout << "CPU_Active_Work_End," << get_cpu_offset(last.t_cpu_active_end) << ",CPU_Work,Range_End" <<
+				std::endl;
 
-		// Batch 结束时间
-		std::cout << "T_Sync_End," << get_offset(last.t_sync_end) << ",Anchor" << std::endl;
+		// --- 2. GPU Execution Timeline (GPU 实际上什么时候开始跑的) ---
+		// 这些时间戳是相对于 GPU T0 (start_flatten_cust) 的
+		// 在图表中，你可以将 GPU_Start_Flatten_Cust 对齐到 CPU_Launch_Flatten_Cust
+		// 或者观察它们之间的延迟
 
-		// --- 2. GPU 阶段耗时 (Durations) ---
-		// 这些是 CUDA Event 测量的时长。在绘图软件中，你可以将这些长度“挂”在相应的 Start 锚点上。
-		// 注意：v_gpu_xxx.back() 获取的是最新一个 batch 的数据
-		std::cout << "Dur_GPU_Total," << v_gpu_total.back() << ",GPU_Duration" << std::endl;
-		std::cout << "Dur_GPU_Flatten_Cust," << v_gpu_flat_cust.back() << ",GPU_Duration" << std::endl;
-		std::cout << "Dur_GPU_Prepare_Cust," << v_gpu_prepare_cust.back() << ",GPU_Duration" << std::endl;
-		std::cout << "Dur_GPU_Exec_Cust," << v_gpu_exec_cust.back() << ",GPU_Duration" << std::endl;
-		std::cout << "Dur_GPU_Flatten_Stock," << v_gpu_flat_stock.back() << ",GPU_Duration" << std::endl;
-		std::cout << "Dur_GPU_Prepare_Stock," << v_gpu_prepare_stock.back() << ",GPU_Duration" << std::endl;
-		std::cout << "Dur_GPU_Exec_Stock," << v_gpu_exec_stock.back() << ",GPU_Duration" << std::endl;
+		std::cout << "GPU_Start_Flatten_Cust," << last.gpu_offset_start_flatten_cust << ",GPU_Exec,Range_Start" <<
+				std::endl;
+		std::cout << "GPU_End_Flatten_Cust," << (last.gpu_offset_start_flatten_cust + last.gpu_flatten_cust) <<
+				",GPU_Exec,Range_End" << std::endl;
 
-		std::cout << "-------------------------------------------------------------" << std::endl;
-		std::cout << "Human Readable Summary:" << std::endl;
-		std::cout << "  - CPU Active Window: [" << get_offset(last.t_cpu_active_start)
-				<< ", " << get_offset(last.t_cpu_active_end) << "] us" << std::endl;
-		std::cout << "  - Batch Total Time : " << get_offset(last.t_sync_end) << " us" << std::endl;
-		std::cout << std::endl;
+		std::cout << "GPU_Start_Prepare_Cust," << last.gpu_offset_start_prepare_cust << ",GPU_Exec,Range_Start" <<
+				std::endl;
+		std::cout << "GPU_End_Prepare_Cust," << (last.gpu_offset_start_prepare_cust + last.gpu_prepare_cust) <<
+				",GPU_Exec,Range_End" << std::endl;
+
+		std::cout << "GPU_Start_Exec_Cust," << last.gpu_offset_start_exec_cust << ",GPU_Exec,Range_Start" << std::endl;
+		std::cout << "GPU_End_Exec_Cust," << (last.gpu_offset_start_exec_cust + last.gpu_exec_cust) <<
+				",GPU_Exec,Range_End" << std::endl;
+
+		if (neworder_size_ > 0) {
+			std::cout << "GPU_Start_Flatten_Stock," << last.gpu_offset_start_flatten_stock << ",GPU_Exec,Range_Start" <<
+					std::endl;
+			std::cout << "GPU_End_Flatten_Stock," << (last.gpu_offset_start_flatten_stock + last.gpu_flatten_stock) <<
+					",GPU_Exec,Range_End" << std::endl;
+
+			std::cout << "GPU_Start_Prepare_Stock," << last.gpu_offset_start_prepare_stock << ",GPU_Exec,Range_Start" <<
+					std::endl;
+			std::cout << "GPU_End_Prepare_Stock," << (last.gpu_offset_start_prepare_stock + last.gpu_prepare_stock) <<
+					",GPU_Exec,Range_End" << std::endl;
+
+			std::cout << "GPU_Start_Exec_Stock," << last.gpu_offset_start_exec_stock << ",GPU_Exec,Range_Start" <<
+					std::endl;
+			std::cout << "GPU_End_Exec_Stock," << (last.gpu_offset_start_exec_stock + last.gpu_exec_stock) <<
+					",GPU_Exec,Range_End" << std::endl;
+		}
 	}
 #endif
 };
+
+__global__ void flatten_warehouse_updates_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	SUBStream_neworder_result *neworder_results,
+	SUBStream_payment_result *payment_results,
+	SUBStream_Txn_Aux *txn_aux,
+	uint32_t *out_keys,
+	SUBStream_warehouse_update_tuple *out_vals);
+
+__global__ void flatten_district_updates_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	SUBStream_neworder_result *neworder_results,
+	SUBStream_payment_result *payment_results,
+	SUBStream_Txn_Aux *txn_aux,
+	uint32_t *out_keys,
+	SUBStream_district_update_tuple *out_vals);
 
 __global__ void flatten_customer_updates_kernel(
 	int neworder_cnt, int payment_cnt,
@@ -488,12 +607,28 @@ __global__ void flatten_stock_updates_kernel(
 	SUBStream_stock_update_tuple *out_vals,
 	ITEM_Table *item_table);
 
+__global__ void SUBStream_execute_warehouse_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	uint32_t *counts,
+	uint32_t *offsets,
+	SUBStream_warehouse_update_tuple *sorted_vals,
+	WAREHOUSE_Table *warehouse_table);
+
+__global__ void SUBStream_execute_district_kernel(
+	uint32_t *num_unique,
+	uint32_t *unique_keys,
+	uint32_t *counts,
+	uint32_t *offsets,
+	SUBStream_district_update_tuple *sorted_vals,
+	DISTRICT_Table *district_table);
+
 __global__ void SUBStream_execute_customer_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
 	uint32_t *counts,
 	uint32_t *offsets,
-	SUBStream_customer_update_tuple *sorted_customer_vals,
+	SUBStream_customer_update_tuple *sorted_vals,
 	CUSTOMER_Table *customer_table);
 
 __global__ void SUBStream_execute_stock_kernel(
@@ -501,7 +636,7 @@ __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *unique_keys,
 	uint32_t *counts,
 	uint32_t *offsets,
-	SUBStream_stock_update_tuple *sorted_stock_vals,
+	SUBStream_stock_update_tuple *sorted_vals,
 	STOCK_Table *stock_table);
 
 __global__ void mask_ycsb_popular_key_kernel(

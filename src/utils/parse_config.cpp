@@ -26,8 +26,8 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
 	config.selected_cc = SUBSTREAM;
-	config.scale_factor = 1;
-	config.num_threads = 8;
+	config.scale_factor = 8;
+	config.num_threads = 32;
 	config.duration_seconds = 10;
 	config.benchmark = TPCC;
 	config.use_gpu = true;

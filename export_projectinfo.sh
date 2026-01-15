@@ -13,11 +13,11 @@
 
 # 1. 定义要排除的目录和文件模式 (用于 tree 命令)
 #    使用 "|" 分隔多个模式。
-EXCLUDE_PATTERNS=".git|node_modules|build|cmake-build-release|cmake-build-debug|dist|target|.vscode|.idea|__pycache__|*.log|venv|.venv|env|vendor"
+EXCLUDE_PATTERNS=".git|node_modules|build|cmake-build-release|cmake-build-debug|dist|target|.vscode|.idea|__pycache__|*.log|venv|.venv|env|vendor|results"
 
 # 2. 定义要排除的纯目录名 (用于 cloc 命令)
 #    从上面的模式中提取出纯目录名，用逗号分隔。
-EXCLUDE_DIRS=".git,node_modules,build,cmake-build-release,cmake-build-debug,dist,target,.vscode,.idea,__pycache__,venv,.venv,env,vendor"
+EXCLUDE_DIRS=".git,node_modules,build,cmake-build-release,cmake-build-debug,dist,target,.vscode,.idea,__pycache__,venv,.venv,env,vendor,results"
 
 # 3. 定义要排除的文件模式 (用于 cloc 命令)
 #    从上面的模式中提取出文件通配符，用'|'分隔，这是Perl正则表达式。

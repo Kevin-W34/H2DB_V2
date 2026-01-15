@@ -32,9 +32,9 @@ readonly DURATION=10
 # [修改] 将预估开销改为 2秒 (1秒系统开销 + 1秒 sleep) 以保证初始 ETA 准确
 readonly OVERHEAD=2
 
-readonly THREAD_LIST=(1 4 8 16) # 1 4 8 16 32
-readonly CPU_CC_IDS=()  # 0 3 5
-readonly GPU_CC_IDS=(7 9 11) # 7 8 9 11
+readonly THREAD_LIST=(32) # 1 4 8 16 32
+readonly CPU_CC_IDS=(0 3 5)  # 0 3 5
+readonly GPU_CC_IDS=() # 7 9 11
 
 # === 进度统计变量 ===
 TOTAL_TESTS=0
@@ -282,8 +282,8 @@ run_ycsb_experiments() {
 run_tpcc_experiments() {
     if [ "$COUNT_MODE" -eq 0 ]; then log_info "=== Starting TPC-C Experiments ==="; fi
     local bench_type=0
-    local txn_rates=(0.5) # 0 0.5 1.0
-    local tpcc_sfs=(32)  # 8 16 32 64
+    local txn_rates=(0 0.5 1.0) # 0 0.5 1.0
+    local tpcc_sfs=(8 16 32 64)  # 8 16 32 64
     local tpcc_gpu_batches=(512 1024 2048 4096 8192 16384 32768 65536)
 
     # CPU
