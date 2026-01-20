@@ -32,9 +32,9 @@ readonly DURATION=10
 # [修改] 将预估开销改为 2秒 (1秒系统开销 + 1秒 sleep) 以保证初始 ETA 准确
 readonly OVERHEAD=2
 
-readonly THREAD_LIST=(32) # 1 4 8 16 32
-readonly CPU_CC_IDS=(0 3 5)  # 0 3 5
-readonly GPU_CC_IDS=() # 7 9 11
+readonly THREAD_LIST=(1 4 8 16 32) # 1 4 8 16 32
+readonly CPU_CC_IDS=()  # 0 3 5
+readonly GPU_CC_IDS=(7 9 11) # 7 9 11
 
 # === 进度统计变量 ===
 TOTAL_TESTS=0
@@ -241,7 +241,7 @@ run_test() {
 run_ycsb_experiments() {
     if [ "$COUNT_MODE" -eq 0 ]; then log_info "=== Starting YCSB Experiments ==="; fi
     local bench_type=1
-    local sfs=(1)
+    local sfs=(1 10 100)
     local read_ratios=(0.1 0.5 0.9)
     local txn_dists=(0.1 0.5 0.9)
 
