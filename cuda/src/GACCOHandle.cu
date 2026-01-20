@@ -637,17 +637,17 @@ void GACCOHandle::prepare_neworder_auxiliary() {
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->txn_ids, tbl_warehouse_access_table_h_->txn_ids_out,
 		tbl_warehouse_access_table_h_->object_ids, tbl_warehouse_access_table_h_->object_ids_out,
-		neworder_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->txn_ids, tbl_district_access_table_h_->txn_ids_out,
 		tbl_district_access_table_h_->object_ids, tbl_district_access_table_h_->object_ids_out,
-		neworder_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->txn_ids, tbl_customer_access_table_h_->txn_ids_out,
 		tbl_customer_access_table_h_->object_ids, tbl_customer_access_table_h_->object_ids_out,
-		neworder_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
+		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
 		tbl_stock_access_table_h_->txn_ids, tbl_stock_access_table_h_->txn_ids_out,
@@ -658,17 +658,17 @@ void GACCOHandle::prepare_neworder_auxiliary() {
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->object_ids_out, tbl_warehouse_access_table_h_->object_ids,
 		tbl_warehouse_access_table_h_->txn_ids_out, tbl_warehouse_access_table_h_->txn_ids,
-		neworder_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->object_ids_out, tbl_district_access_table_h_->object_ids,
 		tbl_district_access_table_h_->txn_ids_out, tbl_district_access_table_h_->txn_ids,
-		neworder_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->object_ids_out, tbl_customer_access_table_h_->object_ids,
 		tbl_customer_access_table_h_->txn_ids_out, tbl_customer_access_table_h_->txn_ids,
-		neworder_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
+		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
 		tbl_stock_access_table_h_->object_ids_out, tbl_stock_access_table_h_->object_ids,
@@ -727,12 +727,12 @@ void GACCOHandle::prepare_payment_auxiliary() {
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->txn_ids, tbl_warehouse_access_table_h_->txn_ids_out,
 		tbl_warehouse_access_table_h_->object_ids, tbl_warehouse_access_table_h_->object_ids_out,
-		payment_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->txn_ids, tbl_district_access_table_h_->txn_ids_out,
 		tbl_district_access_table_h_->object_ids, tbl_district_access_table_h_->object_ids_out,
-		payment_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->txn_ids, tbl_customer_access_table_h_->txn_ids_out,
@@ -1075,73 +1075,87 @@ __global__ void exec_neworder_kernel(
 		auto w_id = neworder_query[warpID].no_w_id - 1;
 		auto idx = w_id;
 		bool done = false;
+		int spin = 0;
 		while (!done) {
 			volatile uint32_t current_lock = tbl_warehouse_auxiliary->lock[idx];
 			if (current_lock == txn_id) {
-				atomicAdd(&tbl_warehouse_auxiliary->offset[idx], 1);
+				auto cur = atomicAdd(&tbl_warehouse_auxiliary->offset[idx], 1);
 				// A. 执行业务逻辑 (临界区)
 				volatile auto w_tax = tbl_warehouse[idx].W_TAX;
 
 				// B. 释放锁 (Advance Lock)
-				volatile auto next_offset = tbl_warehouse_auxiliary->offset[idx];
-				if (next_offset > tbl_warehouse_record->num_accesses) {
-					atomicExch(&tbl_warehouse_auxiliary->lock[idx], 0xffffffff);
-					break;
+				auto next_offset = cur + 1;
+				uint32_t next_owner = 0xFFFFFFFF;
+				if (next_offset < tbl_warehouse_record->num_accesses &&
+				    tbl_warehouse_record->object_ids[next_offset] == idx) {
+					next_owner = tbl_warehouse_record->txn_ids[next_offset];
 				}
-				auto next_txn_id = tbl_warehouse_record->txn_ids[next_offset];
-				atomicExch(&tbl_warehouse_auxiliary->lock[idx], next_txn_id);
-
+				atomicExch(&tbl_warehouse_auxiliary->lock[idx], next_owner);
 				// C. 标记完成，退出当前循环
 				done = true;
+			}
+			if (++spin > 10000000) {
+				// 记录错误、标记 abort、或者直接 break
+				break;
 			}
 		}
 
 		done = false;
+		spin=0;
 		auto d_id = neworder_query[warpID].no_d_id - 1;
 		idx = w_id * DIST_PER_WH + d_id;
 		while (!done) {
 			volatile uint32_t current_lock = tbl_district_auxiliary->lock[idx];
 			if (current_lock == txn_id) {
-				atomicAdd(&tbl_district_auxiliary->offset[idx], 1);
+				auto cur = atomicAdd(&tbl_district_auxiliary->offset[idx], 1);
 				// A. 执行业务逻辑 (临界区)
 				volatile auto d_tax = tbl_district[idx].D_TAX;
 
 				// B. 释放锁 (Advance Lock)
-				volatile auto next_offset = tbl_district_auxiliary->offset[idx];
-				if (next_offset > tbl_district_record->num_accesses) {
-					atomicExch(&tbl_district_auxiliary->lock[idx], 0xffffffff);
-					break;
+				auto next_offset = cur + 1;
+				uint32_t next_owner = 0xFFFFFFFF;
+				if (next_offset < tbl_district_record->num_accesses &&
+				    tbl_district_record->object_ids[next_offset] == idx) {
+					next_owner = tbl_district_record->txn_ids[next_offset];
 				}
-				auto next_txn_id = tbl_district_record->txn_ids[next_offset];
-				atomicExch(&tbl_district_auxiliary->lock[idx], next_txn_id);
+				atomicExch(&tbl_district_auxiliary->lock[idx], next_owner);
 
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
+			if (++spin > 10000000) {
+				// 记录错误、标记 abort、或者直接 break
+				break;
+			}
 		}
 
 		done = false;
+		spin=0;
 		auto c_id = neworder_query[warpID].no_c_id - 1;
 		idx = w_id * DIST_PER_WH * CUST_PER_DIST + d_id * CUST_PER_DIST + c_id;
 		while (!done) {
 			volatile auto current_lock = tbl_customer_auxiliary->lock[idx];
 			if (current_lock == txn_id) {
 				// A. 执行业务逻辑 (临界区)
-				atomicAdd(&tbl_customer_auxiliary->offset[idx], 1);
+				auto cur = atomicAdd(&tbl_customer_auxiliary->offset[idx], 1);
 
 				volatile auto c_credit = tbl_customer[idx].C_CREDIT;
 
 				// B. 释放锁 (Advance Lock)
-				volatile auto next_offset = tbl_customer_auxiliary->offset[idx];
-				if (next_offset > tbl_customer_record->num_accesses) {
-					atomicExch(&tbl_customer_auxiliary->lock[idx], 0xffffffff);
-					break;
+				auto next_offset = cur + 1;
+				uint32_t next_owner = 0xFFFFFFFF;
+				if (next_offset < tbl_customer_record->num_accesses &&
+				    tbl_customer_record->object_ids[next_offset] == idx) {
+					next_owner = tbl_customer_record->txn_ids[next_offset];
 				}
-				auto next_txn_id = tbl_customer_record->txn_ids[next_offset];
-				atomicExch(&tbl_customer_auxiliary->lock[idx], next_txn_id);
+				atomicExch(&tbl_customer_auxiliary->lock[idx], next_owner);
 
 				// C. 标记完成，退出当前循环
 				done = true;
+			}
+			if (++spin > 10000000) {
+				// 记录错误、标记 abort、或者直接 break
+				break;
 			}
 		}
 	}
@@ -1149,10 +1163,12 @@ __global__ void exec_neworder_kernel(
 	// warpID = thID >> 5;
 	if (warpID < neworder_cnt) {
 		bool done = false;
+		int spin = 0;
 		auto txn_id = neworder_query[warpID].txn_id;
 		auto w_id = neworder_query[warpID].no_w_id - 1;
 		for (int i = laneID; i < neworder_query[warpID].no_ol_cnt; i += 32) {
 			done = false;
+			spin=0;
 			auto s_w_id = neworder_query[warpID].no_s_w_id[i] - 1;
 			auto s_i_id = neworder_query[warpID].no_i_id[i] - 1;
 			auto idx = s_w_id * MAX_ITEMS + s_i_id;
@@ -1160,7 +1176,7 @@ __global__ void exec_neworder_kernel(
 				volatile auto current_lock = tbl_stock_auxiliary->lock[idx];
 				if (current_lock == txn_id) {
 					// A. 执行业务逻辑 (临界区)
-					atomicAdd(&tbl_stock_auxiliary->offset[idx], 1);
+					auto cur = atomicAdd(&tbl_stock_auxiliary->offset[idx], 1);
 
 					tbl_stock[idx].S_QUANTITY -= neworder_query[warpID].no_qty[i];
 					tbl_stock[idx].S_YTD *= tbl_item[s_i_id].I_PRICE * neworder_query[warpID].no_qty[i];
@@ -1168,16 +1184,19 @@ __global__ void exec_neworder_kernel(
 					tbl_stock[idx].S_REMOTE_CNT = s_w_id == w_id ? 0 : 1;
 
 					// B. 释放锁 (Advance Lock)
-					volatile auto next_offset = tbl_stock_auxiliary->offset[idx];
-					if (next_offset > tbl_stock_record->num_accesses) {
-						atomicExch(&tbl_stock_auxiliary->lock[idx], 0xffffffff);
-						break;
+					auto next_offset = cur + 1;
+					uint32_t next_owner = 0xFFFFFFFF;
+					if (next_offset < tbl_stock_record->num_accesses &&
+					    tbl_stock_record->object_ids[next_offset] == idx) {
+						next_owner = tbl_stock_record->txn_ids[next_offset];
 					}
-					auto next_txn_id = tbl_stock_record->txn_ids[next_offset];
-					atomicExch(&tbl_stock_auxiliary->lock[idx], next_txn_id);
-
+					atomicExch(&tbl_stock_auxiliary->lock[idx], next_owner);
 					// C. 标记完成，退出当前循环
 					done = true;
+				}
+				if (++spin > 10000000) {
+					// 记录错误、标记 abort、或者直接 break
+					break;
 				}
 			}
 		}
@@ -1213,54 +1232,64 @@ __global__ void exec_payment_kernel(
 		auto w_id = payment_query[warpID].p_w_id - 1;
 		auto idx = w_id;
 		bool done = false;
+		int spin = 0;
 		while (!done) {
 			volatile auto current_lock = tbl_warehouse_auxiliary->lock[idx];
 			if (current_lock == txn_id) {
 				// A. 执行业务逻辑 (临界区)
-				atomicAdd(&tbl_warehouse_auxiliary->offset[idx], 1);
+				auto cur = atomicAdd(&tbl_warehouse_auxiliary->offset[idx], 1);
 
 				tbl_warehouse[idx].W_YTD += payment_query[warpID].p_h_amount;
 
 				// B. 释放锁 (Advance Lock)
-				volatile auto next_offset = tbl_warehouse_auxiliary->offset[idx];
-				if (next_offset > tbl_warehouse_record->num_accesses) {
-					atomicExch(&tbl_warehouse_auxiliary->lock[idx], 0xffffffff);
-					break;
+				auto next_offset = cur + 1;
+				uint32_t next_owner = 0xFFFFFFFF;
+				if (next_offset < tbl_warehouse_record->num_accesses &&
+				    tbl_warehouse_record->object_ids[next_offset] == idx) {
+					next_owner = tbl_warehouse_record->txn_ids[next_offset];
 				}
-				auto next_txn_id = tbl_warehouse_record->txn_ids[next_offset];
-				atomicExch(&tbl_warehouse_auxiliary->lock[idx], next_txn_id);
+				atomicExch(&tbl_warehouse_auxiliary->lock[idx], next_owner);
 
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
+			if (++spin > 10000000) {
+				// 记录错误、标记 abort、或者直接 break
+				break;
+			}
 		}
 
 		done = false;
+		spin=0;
 		auto d_id = payment_query[warpID].p_d_id - 1;
 		idx = w_id * DIST_PER_WH + d_id;
 		while (!done) {
 			volatile auto current_lock = tbl_district_auxiliary->lock[idx];
 			if (current_lock == txn_id) {
 				// A. 执行业务逻辑 (临界区)
-				atomicAdd(&tbl_district_auxiliary->offset[idx], 1);
+				auto cur = atomicAdd(&tbl_district_auxiliary->offset[idx], 1);
 
 				tbl_district[idx].D_YTD += payment_query[warpID].p_h_amount;
 
 				// B. 释放锁 (Advance Lock)
-				volatile auto next_offset = tbl_district_auxiliary->offset[idx];
-				if (next_offset > tbl_district_record->num_accesses) {
-					atomicExch(&tbl_district_auxiliary->lock[idx], 0xffffffff);
-					break;
+				auto next_offset = cur + 1;
+				uint32_t next_owner = 0xFFFFFFFF;
+				if (next_offset < tbl_district_record->num_accesses &&
+				    tbl_district_record->object_ids[next_offset] == idx) {
+					next_owner = tbl_district_record->txn_ids[next_offset];
 				}
-				auto next_txn_id = tbl_district_record->txn_ids[next_offset];
-				atomicExch(&tbl_district_auxiliary->lock[idx], next_txn_id);
-
+				atomicExch(&tbl_district_auxiliary->lock[idx], next_owner);
 				// C. 标记完成，退出当前循环
 				done = true;
+			}
+			if (++spin > 10000000) {
+				// 记录错误、标记 abort、或者直接 break
+				break;
 			}
 		}
 
 		done = false;
+		spin=0;
 		uint32_t c_id = 0;
 		if (!payment_query[warpID].p_by_last_name) {
 			c_id = payment_query[warpID].p_c_id - 1;
@@ -1274,23 +1303,26 @@ __global__ void exec_payment_kernel(
 			volatile auto current_lock = tbl_customer_auxiliary->lock[idx];
 			if (current_lock == txn_id) {
 				// A. 执行业务逻辑 (临界区)
-				atomicAdd(&tbl_customer_auxiliary->offset[idx], 1);
+				auto cur = atomicAdd(&tbl_customer_auxiliary->offset[idx], 1);
 
 				tbl_customer[idx].C_BALANCE -= payment_query[warpID].p_h_amount;
 				tbl_customer[idx].C_YTD_PAYMENT += payment_query[warpID].p_h_amount;
 				tbl_customer[idx].C_PAYMENT_CNT += 1;
 
 				// B. 释放锁 (Advance Lock)
-				volatile auto next_offset = tbl_customer_auxiliary->offset[idx];
-				if (next_offset > tbl_customer_record->num_accesses) {
-					atomicExch(&tbl_customer_auxiliary->lock[idx], 0xffffffff);
-					break;
+				auto next_offset = cur + 1;
+				uint32_t next_owner = 0xFFFFFFFF;
+				if (next_offset < tbl_customer_record->num_accesses &&
+				    tbl_customer_record->object_ids[next_offset] == idx) {
+					next_owner = tbl_customer_record->txn_ids[next_offset];
 				}
-				auto next_txn_id = tbl_customer_record->txn_ids[next_offset];
-				atomicExch(&tbl_customer_auxiliary->lock[idx], next_txn_id);
-
+				atomicExch(&tbl_customer_auxiliary->lock[idx], next_owner);
 				// C. 标记完成，退出当前循环
 				done = true;
+			}
+			if (++spin > 10000000) {
+				// 记录错误、标记 abort、或者直接 break
+				break;
 			}
 		}
 	}
@@ -1387,17 +1419,20 @@ __global__ void exec_ycsb_kernel(
 				// 检查当前锁是否属于本事务
 				if (current_lock == txn_id) {
 					// 1. 进入临界区，增加 Offset
-					atomicAdd(&tbl_ycsb_auxiliary->offset[key], 1);
+					auto cur = atomicAdd(&tbl_ycsb_auxiliary->offset[key], 1);
 
 					// // 2. 执行实际的读写操作 (模拟)
 					if (op == YCSB_OP::UPDATE) {
 						tbl_ycsb[key].txn_id = txn_id;
 					}
 
-					volatile auto next_offset = tbl_ycsb_auxiliary->offset[key];
-					auto next_txn_id = tbl_ycsb_record->txn_ids[next_offset];
-					atomicExch(&tbl_ycsb_auxiliary->lock[key], next_txn_id);
-
+					auto next_offset = cur + 1;
+					uint32_t next_owner = 0xFFFFFFFF;
+					if (next_offset < tbl_ycsb_record->num_accesses &&
+					    tbl_ycsb_record->object_ids[next_offset] == key) {
+						next_owner = tbl_ycsb_record->txn_ids[next_offset];
+					}
+					atomicExch(&tbl_ycsb_auxiliary->lock[key], next_owner);
 					done = true;
 				}
 			}
