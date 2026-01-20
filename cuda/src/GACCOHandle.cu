@@ -473,7 +473,7 @@ void GACCOHandle::reset_auxliary_struct() {
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_warehouse_access_table_d_,tbl_warehouse_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
-		tbl_district_access_table_h_->num_accesses=0;
+		tbl_district_access_table_h_->num_accesses = 0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids,0xff,
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids,0xff,
@@ -484,7 +484,7 @@ void GACCOHandle::reset_auxliary_struct() {
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_district_access_table_d_,tbl_district_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
-		tbl_customer_access_table_h_->num_accesses=0;
+		tbl_customer_access_table_h_->num_accesses = 0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids,0xff,
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids,0xff,
@@ -495,7 +495,7 @@ void GACCOHandle::reset_auxliary_struct() {
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_customer_access_table_d_,tbl_customer_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
-		tbl_stock_access_table_h_->num_accesses=0;
+		tbl_stock_access_table_h_->num_accesses = 0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids,0xff,
 			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids,0xff,
@@ -511,25 +511,17 @@ void GACCOHandle::reset_auxliary_struct() {
 			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->offset,0,
 			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->lock,0,
-			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->hist,0,
 			tbl_district_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->offset,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->lock,0,
 			tbl_district_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->hist,0,
 			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->offset,0,
 			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->lock,0,
-			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->hist,0,
 			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->offset,0,
-			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->lock,0,
 			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 	} else if (config_.benchmark == YCSB) {
@@ -559,7 +551,7 @@ void GACCOHandle::clear_auxiliary_struct() {
 			neworder_size_*sizeof(GACCO_neworder_result),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(payment_results_d_,0,
 			payment_size_*sizeof(GACCO_payment_result),copy_stream_));
-
+		tbl_warehouse_access_table_h_->num_accesses = 0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids,0xff,
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids,0xff,
@@ -570,7 +562,7 @@ void GACCOHandle::clear_auxiliary_struct() {
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_warehouse_access_table_d_,tbl_warehouse_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
-
+		tbl_district_access_table_h_->num_accesses = 0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids,0xff,
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids,0xff,
@@ -581,7 +573,7 @@ void GACCOHandle::clear_auxiliary_struct() {
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_district_access_table_d_,tbl_district_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
-
+		tbl_customer_access_table_h_->num_accesses = 0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids,0xff,
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids,0xff,
@@ -592,7 +584,7 @@ void GACCOHandle::clear_auxiliary_struct() {
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_customer_access_table_d_,tbl_customer_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
-
+		tbl_stock_access_table_h_->num_accesses = 0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids,0xff,
 			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids,0xff,
@@ -608,25 +600,17 @@ void GACCOHandle::clear_auxiliary_struct() {
 			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->offset,0,
 			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_auxiliary_table_h_->lock,0,
-			tbl_warehouse_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->hist,0,
 			tbl_district_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->offset,0,
-			tbl_district_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_district_auxiliary_table_h_->lock,0,
 			tbl_district_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->hist,0,
 			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->offset,0,
 			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_customer_auxiliary_table_h_->lock,0,
-			tbl_customer_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->hist,0,
 			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->offset,0,
-			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_stock_auxiliary_table_h_->lock,0,
 			tbl_stock_size_*sizeof(uint32_t),copy_stream_));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_access_table_h_->object_ids,0xff,
@@ -643,8 +627,6 @@ void GACCOHandle::clear_auxiliary_struct() {
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->hist,0,
 			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->offset,0,
-			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
-		CUDA_CHECK(cudaMemsetAsync(tbl_ycsb_auxiliary_table_h_->lock,0,
 			tbl_ycsb_size_*sizeof(uint32_t),copy_stream_));
 	} else {
 	}
@@ -993,8 +975,12 @@ __global__ void init_warehouse_lock(
 	uint32_t tbl_warehouse_size) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
 	if (thID < tbl_warehouse_size) {
-		auto offset = tbl_warehouse_auxiliary->offset[thID];
-		tbl_warehouse_auxiliary->lock[thID] = tbl_warehouse_record->txn_ids[offset];
+		if (tbl_warehouse_auxiliary->hist[thID] > 0) {
+			auto offset = tbl_warehouse_auxiliary->offset[thID];
+			tbl_warehouse_auxiliary->lock[thID] = tbl_warehouse_record->txn_ids[offset];
+		} else {
+			tbl_warehouse_auxiliary->lock[thID] = 0xffffffff;
+		}
 	}
 }
 
@@ -1010,8 +996,12 @@ __global__ void init_district_lock(
 	uint32_t tbl_district_size) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
 	if (thID < tbl_district_size) {
-		auto offset = tbl_district_auxiliary->offset[thID];
-		tbl_district_auxiliary->lock[thID] = tbl_district_record->txn_ids[offset];
+		if (tbl_district_auxiliary->hist[thID] > 0) {
+			auto offset = tbl_district_auxiliary->offset[thID];
+			tbl_district_auxiliary->lock[thID] = tbl_district_record->txn_ids[offset];
+		} else {
+			tbl_district_auxiliary->lock[thID] = 0xffffffff;
+		}
 	}
 }
 
@@ -1027,8 +1017,12 @@ __global__ void init_customer_lock(
 	uint32_t tbl_customer_size) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
 	if (thID < tbl_customer_size) {
-		auto offset = tbl_customer_auxiliary->offset[thID];
-		tbl_customer_auxiliary->lock[thID] = tbl_customer_record->txn_ids[offset];
+		if (tbl_customer_auxiliary->hist[thID] > 0) {
+			auto offset = tbl_customer_auxiliary->offset[thID];
+			tbl_customer_auxiliary->lock[thID] = tbl_customer_record->txn_ids[offset];
+		} else {
+			tbl_customer_auxiliary->lock[thID] = 0xffffffff;
+		}
 	}
 }
 
@@ -1044,8 +1038,12 @@ __global__ void init_stock_lock(
 	uint32_t tbl_stock_size) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
 	if (thID < tbl_stock_size) {
-		auto offset = tbl_stock_auxiliary->offset[thID];
-		tbl_stock_auxiliary->lock[thID] = tbl_stock_record->txn_ids[offset];
+		if (tbl_stock_auxiliary->hist[thID] > 0) {
+			auto offset = tbl_stock_auxiliary->offset[thID];
+			tbl_stock_auxiliary->lock[thID] = tbl_stock_record->txn_ids[offset];
+		} else {
+			tbl_stock_auxiliary->lock[thID] = 0xffffffff;
+		}
 	}
 }
 
@@ -1086,6 +1084,10 @@ __global__ void exec_neworder_kernel(
 
 				// B. 释放锁 (Advance Lock)
 				volatile auto next_offset = tbl_warehouse_auxiliary->offset[idx];
+				if (next_offset > tbl_warehouse_record->num_accesses) {
+					atomicExch(&tbl_warehouse_auxiliary->lock[idx], 0xffffffff);
+					break;
+				}
 				auto next_txn_id = tbl_warehouse_record->txn_ids[next_offset];
 				atomicExch(&tbl_warehouse_auxiliary->lock[idx], next_txn_id);
 
@@ -1106,6 +1108,10 @@ __global__ void exec_neworder_kernel(
 
 				// B. 释放锁 (Advance Lock)
 				volatile auto next_offset = tbl_district_auxiliary->offset[idx];
+				if (next_offset > tbl_district_record->num_accesses) {
+					atomicExch(&tbl_district_auxiliary->lock[idx], 0xffffffff);
+					break;
+				}
 				auto next_txn_id = tbl_district_record->txn_ids[next_offset];
 				atomicExch(&tbl_district_auxiliary->lock[idx], next_txn_id);
 
@@ -1127,6 +1133,10 @@ __global__ void exec_neworder_kernel(
 
 				// B. 释放锁 (Advance Lock)
 				volatile auto next_offset = tbl_customer_auxiliary->offset[idx];
+				if (next_offset > tbl_customer_record->num_accesses) {
+					atomicExch(&tbl_customer_auxiliary->lock[idx], 0xffffffff);
+					break;
+				}
 				auto next_txn_id = tbl_customer_record->txn_ids[next_offset];
 				atomicExch(&tbl_customer_auxiliary->lock[idx], next_txn_id);
 
@@ -1159,6 +1169,10 @@ __global__ void exec_neworder_kernel(
 
 					// B. 释放锁 (Advance Lock)
 					volatile auto next_offset = tbl_stock_auxiliary->offset[idx];
+					if (next_offset > tbl_stock_record->num_accesses) {
+						atomicExch(&tbl_stock_auxiliary->lock[idx], 0xffffffff);
+						break;
+					}
 					auto next_txn_id = tbl_stock_record->txn_ids[next_offset];
 					atomicExch(&tbl_stock_auxiliary->lock[idx], next_txn_id);
 
@@ -1209,6 +1223,10 @@ __global__ void exec_payment_kernel(
 
 				// B. 释放锁 (Advance Lock)
 				volatile auto next_offset = tbl_warehouse_auxiliary->offset[idx];
+				if (next_offset > tbl_warehouse_record->num_accesses) {
+					atomicExch(&tbl_warehouse_auxiliary->lock[idx], 0xffffffff);
+					break;
+				}
 				auto next_txn_id = tbl_warehouse_record->txn_ids[next_offset];
 				atomicExch(&tbl_warehouse_auxiliary->lock[idx], next_txn_id);
 
@@ -1230,6 +1248,10 @@ __global__ void exec_payment_kernel(
 
 				// B. 释放锁 (Advance Lock)
 				volatile auto next_offset = tbl_district_auxiliary->offset[idx];
+				if (next_offset > tbl_district_record->num_accesses) {
+					atomicExch(&tbl_district_auxiliary->lock[idx], 0xffffffff);
+					break;
+				}
 				auto next_txn_id = tbl_district_record->txn_ids[next_offset];
 				atomicExch(&tbl_district_auxiliary->lock[idx], next_txn_id);
 
@@ -1260,6 +1282,10 @@ __global__ void exec_payment_kernel(
 
 				// B. 释放锁 (Advance Lock)
 				volatile auto next_offset = tbl_customer_auxiliary->offset[idx];
+				if (next_offset > tbl_customer_record->num_accesses) {
+					atomicExch(&tbl_customer_auxiliary->lock[idx], 0xffffffff);
+					break;
+				}
 				auto next_txn_id = tbl_customer_record->txn_ids[next_offset];
 				atomicExch(&tbl_customer_auxiliary->lock[idx], next_txn_id);
 
