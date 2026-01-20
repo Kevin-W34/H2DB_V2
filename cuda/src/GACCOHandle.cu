@@ -385,9 +385,7 @@ void GACCOHandle::run(void *gpu_db_handle) {
 				tbl_item_auxiliary_table_d_);
 			CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 		}
-
 		reset_auxliary_struct();
-
 		if (payment_size_ > 0) {
 			prepare_payment_kernel<<<(payment_size_ + 255) / 256, 256, 0, exec_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
@@ -464,6 +462,7 @@ void GACCOHandle::reset_auxliary_struct() {
 		sizeof(GACCO_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
 
 	if (config_.benchmark == TPCC) {
+		tbl_warehouse_access_table_h_->num_accesses = 0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids,0xff,
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->txn_ids,0xff,
@@ -474,6 +473,7 @@ void GACCOHandle::reset_auxliary_struct() {
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_warehouse_access_table_d_,tbl_warehouse_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+		tbl_district_access_table_h_->num_accesses=0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->object_ids,0xff,
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_district_access_table_h_->txn_ids,0xff,
@@ -484,6 +484,7 @@ void GACCOHandle::reset_auxliary_struct() {
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_district_access_table_d_,tbl_district_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+		tbl_customer_access_table_h_->num_accesses=0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->object_ids,0xff,
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_customer_access_table_h_->txn_ids,0xff,
@@ -494,6 +495,7 @@ void GACCOHandle::reset_auxliary_struct() {
 			batch_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemcpyAsync(tbl_customer_access_table_d_,tbl_customer_access_table_h_,
 			sizeof(GACCO_Access_Table),cudaMemcpyHostToDevice,copy_stream_));
+		tbl_stock_access_table_h_->num_accesses=0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->object_ids,0xff,
 			MAX_OL_CNT*neworder_size_*sizeof(uint32_t),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(tbl_stock_access_table_h_->txn_ids,0xff,
@@ -653,17 +655,17 @@ void GACCOHandle::prepare_neworder_auxiliary() {
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->txn_ids, tbl_warehouse_access_table_h_->txn_ids_out,
 		tbl_warehouse_access_table_h_->object_ids, tbl_warehouse_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->txn_ids, tbl_district_access_table_h_->txn_ids_out,
 		tbl_district_access_table_h_->object_ids, tbl_district_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->txn_ids, tbl_customer_access_table_h_->txn_ids_out,
 		tbl_customer_access_table_h_->object_ids, tbl_customer_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
 		tbl_stock_access_table_h_->txn_ids, tbl_stock_access_table_h_->txn_ids_out,
@@ -674,17 +676,17 @@ void GACCOHandle::prepare_neworder_auxiliary() {
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->object_ids_out, tbl_warehouse_access_table_h_->object_ids,
 		tbl_warehouse_access_table_h_->txn_ids_out, tbl_warehouse_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->object_ids_out, tbl_district_access_table_h_->object_ids,
 		tbl_district_access_table_h_->txn_ids_out, tbl_district_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->object_ids_out, tbl_customer_access_table_h_->object_ids,
 		tbl_customer_access_table_h_->txn_ids_out, tbl_customer_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
 		tbl_stock_access_table_h_->object_ids_out, tbl_stock_access_table_h_->object_ids,
@@ -743,12 +745,12 @@ void GACCOHandle::prepare_payment_auxiliary() {
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->txn_ids, tbl_warehouse_access_table_h_->txn_ids_out,
 		tbl_warehouse_access_table_h_->object_ids, tbl_warehouse_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		payment_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->txn_ids, tbl_district_access_table_h_->txn_ids_out,
 		tbl_district_access_table_h_->object_ids, tbl_district_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		payment_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->txn_ids, tbl_customer_access_table_h_->txn_ids_out,
