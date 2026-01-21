@@ -473,12 +473,12 @@ void GACCOHandle::run(void *gpu_db_handle) {
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_warehouse_access_table_d_,
 				tbl_warehouse_auxiliary_table_d_);
-			prepare_payment_district_kernel<<<(payment_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+			prepare_payment_district_kernel<<<(payment_size_ + 255) / 256,256,0,district_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_district_access_table_d_,
 				tbl_district_auxiliary_table_d_);
-			prepare_payment_customer_kernel<<<(payment_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+			prepare_payment_customer_kernel<<<(payment_size_ + 255) / 256,256,0,customer_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_customer_access_table_d_,
@@ -510,14 +510,14 @@ void GACCOHandle::run(void *gpu_db_handle) {
 				tbl_warehouse_size_,
 				tbl_warehouse_access_table_d_,
 				tbl_warehouse_auxiliary_table_d_);
-			exec_payment_district_kernel<<<(tbl_district_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+			exec_payment_district_kernel<<<(tbl_district_size_ + 255) / 256,256,0,district_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tpcc_db->get_district(),
 				tbl_district_size_,
 				tbl_district_access_table_d_,
 				tbl_district_auxiliary_table_d_);
-			exec_payment_customer_kernel<<<(tbl_customer_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+			exec_payment_customer_kernel<<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tpcc_db->get_customer(),
