@@ -309,6 +309,50 @@ __global__ void exec_neworder_kernel(
 	GACCO_Auxiliary_Table *tbl_orderline_auxiliary, GACCO_Auxiliary_Table *tbl_stock_auxiliary,
 	GACCO_Auxiliary_Table *tbl_item_auxiliary);
 
+__global__ void exec_neworder_warehouse_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	WAREHOUSE_Table *tbl_warehouse,
+	GACCO_Access_Table *tbl_warehouse_record,
+	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary);
+
+__global__ void exec_neworder_district_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	DISTRICT_Table *tbl_district,
+	GACCO_Access_Table *tbl_district_record,
+	GACCO_Auxiliary_Table *tbl_district_auxiliary);
+
+__global__ void exec_neworder_customer_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	CUSTOMER_Table *tbl_customer,
+	GACCO_Access_Table *tbl_customer_record,
+	GACCO_Auxiliary_Table *tbl_customer_auxiliary);
+
+__global__ void exec_neworder_stock_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	STOCK_Table *tbl_stock, ITEM_Table *tbl_item,
+	GACCO_Access_Table *tbl_stock_record, GACCO_Access_Table *tbl_item_record,
+	GACCO_Auxiliary_Table *tbl_stock_auxiliary, GACCO_Auxiliary_Table *tbl_item_auxiliary);
+
 __global__ void exec_payment_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -329,6 +373,39 @@ __global__ void exec_payment_kernel(
 	GACCO_Auxiliary_Table *tbl_neworder_auxiliary, GACCO_Auxiliary_Table *tbl_order_auxiliary,
 	GACCO_Auxiliary_Table *tbl_orderline_auxiliary, GACCO_Auxiliary_Table *tbl_stock_auxiliary,
 	GACCO_Auxiliary_Table *tbl_item_auxiliary);
+
+__global__ void exec_payment_warehouse_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	WAREHOUSE_Table *tbl_warehouse,
+	GACCO_Access_Table *tbl_warehouse_record,
+	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary);
+
+__global__ void exec_payment_district_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	DISTRICT_Table *tbl_district,
+	GACCO_Access_Table *tbl_district_record,
+	GACCO_Auxiliary_Table *tbl_district_auxiliary);
+
+__global__ void exec_payment_customer_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	CUSTOMER_Table *tbl_customer,
+	GACCO_Access_Table *tbl_customer_record,
+	GACCO_Auxiliary_Table *tbl_customer_auxiliary);
 
 __global__ void prepare_ycsb_kernel(
 	uint32_t batch_size,

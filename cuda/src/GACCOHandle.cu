@@ -10,6 +10,8 @@
 #include "cooperative_groups/scan.h"
 #include "cooperative_groups/reduce.h"
 
+#define GACCO_FALLBACK 1
+
 GACCOHandle::GACCOHandle(const WorkloadConfig &config)
 	: config_(config), batch_size_(config.batch_size),
 	  neworder_size_(config.batch_size * config.txn_rate),
@@ -198,7 +200,7 @@ GACCOHandle::GACCOHandle(const WorkloadConfig &config)
 		cub::DeviceScan::ExclusiveScan(
 			ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
 			tbl_ycsb_auxiliary_table_h_->hist, tbl_ycsb_auxiliary_table_h_->offset,
-			cub::Sum(), 0, tbl_warehouse_size_);
+			cub::Sum(), 0, tbl_ycsb_size_);
 		CUDA_CHECK(cudaMalloc(&ycsb_scan_temp_storage_,ycsb_scan_temp_storage_bytes_));
 	} else {
 	}
@@ -1094,14 +1096,14 @@ __global__ void exec_neworder_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > 10000000) {
+			if (++spin > GACCO_FALLBACK) {
 				// 记录错误、标记 abort、或者直接 break
 				break;
 			}
 		}
 
 		done = false;
-		spin=0;
+		spin = 0;
 		auto d_id = neworder_query[warpID].no_d_id - 1;
 		idx = w_id * DIST_PER_WH + d_id;
 		while (!done) {
@@ -1123,14 +1125,14 @@ __global__ void exec_neworder_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > 10000000) {
+			if (++spin > GACCO_FALLBACK) {
 				// 记录错误、标记 abort、或者直接 break
 				break;
 			}
 		}
 
 		done = false;
-		spin=0;
+		spin = 0;
 		auto c_id = neworder_query[warpID].no_c_id - 1;
 		idx = w_id * DIST_PER_WH * CUST_PER_DIST + d_id * CUST_PER_DIST + c_id;
 		while (!done) {
@@ -1153,7 +1155,7 @@ __global__ void exec_neworder_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > 10000000) {
+			if (++spin > GACCO_FALLBACK) {
 				// 记录错误、标记 abort、或者直接 break
 				break;
 			}
@@ -1168,7 +1170,7 @@ __global__ void exec_neworder_kernel(
 		auto w_id = neworder_query[warpID].no_w_id - 1;
 		for (int i = laneID; i < neworder_query[warpID].no_ol_cnt; i += 32) {
 			done = false;
-			spin=0;
+			spin = 0;
 			auto s_w_id = neworder_query[warpID].no_s_w_id[i] - 1;
 			auto s_i_id = neworder_query[warpID].no_i_id[i] - 1;
 			auto idx = s_w_id * MAX_ITEMS + s_i_id;
@@ -1194,7 +1196,7 @@ __global__ void exec_neworder_kernel(
 					// C. 标记完成，退出当前循环
 					done = true;
 				}
-				if (++spin > 10000000) {
+				if (++spin > GACCO_FALLBACK) {
 					// 记录错误、标记 abort、或者直接 break
 					break;
 				}
@@ -1202,6 +1204,55 @@ __global__ void exec_neworder_kernel(
 		}
 	}
 }
+
+__global__ void exec_neworder_warehouse_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	WAREHOUSE_Table *tbl_warehouse,
+	GACCO_Access_Table *tbl_warehouse_record,
+	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary) {
+}
+
+__global__ void exec_neworder_district_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	DISTRICT_Table *tbl_district,
+	GACCO_Access_Table *tbl_district_record,
+	GACCO_Auxiliary_Table *tbl_district_auxiliary) {
+}
+
+__global__ void exec_neworder_customer_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	CUSTOMER_Table *tbl_customer,
+	GACCO_Access_Table *tbl_customer_record,
+	GACCO_Auxiliary_Table *tbl_customer_auxiliary) {
+}
+
+__global__ void exec_neworder_stock_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	STOCK_Table *tbl_stock, ITEM_Table *tbl_item,
+	GACCO_Access_Table *tbl_stock_record, GACCO_Access_Table *tbl_item_record,
+	GACCO_Auxiliary_Table *tbl_stock_auxiliary, GACCO_Auxiliary_Table *tbl_item_auxiliary) {
+}
+
 
 __global__ void exec_payment_kernel(
 	int neworder_cnt, int payment_cnt,
@@ -1253,14 +1304,14 @@ __global__ void exec_payment_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > 10000000) {
+			if (++spin > GACCO_FALLBACK) {
 				// 记录错误、标记 abort、或者直接 break
 				break;
 			}
 		}
 
 		done = false;
-		spin=0;
+		spin = 0;
 		auto d_id = payment_query[warpID].p_d_id - 1;
 		idx = w_id * DIST_PER_WH + d_id;
 		while (!done) {
@@ -1282,14 +1333,14 @@ __global__ void exec_payment_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > 10000000) {
+			if (++spin > GACCO_FALLBACK) {
 				// 记录错误、标记 abort、或者直接 break
 				break;
 			}
 		}
 
 		done = false;
-		spin=0;
+		spin = 0;
 		uint32_t c_id = 0;
 		if (!payment_query[warpID].p_by_last_name) {
 			c_id = payment_query[warpID].p_c_id - 1;
@@ -1320,12 +1371,48 @@ __global__ void exec_payment_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > 10000000) {
+			if (++spin > GACCO_FALLBACK) {
 				// 记录错误、标记 abort、或者直接 break
 				break;
 			}
 		}
 	}
+}
+
+__global__ void exec_payment_warehouse_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	WAREHOUSE_Table *tbl_warehouse,
+	GACCO_Access_Table *tbl_warehouse_record,
+	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary) {
+}
+
+__global__ void exec_payment_district_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	DISTRICT_Table *tbl_district,
+	GACCO_Access_Table *tbl_district_record,
+	GACCO_Auxiliary_Table *tbl_district_auxiliary) {
+}
+
+__global__ void exec_payment_customer_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	CUSTOMER_Table *tbl_customer,
+	GACCO_Access_Table *tbl_customer_record,
+	GACCO_Auxiliary_Table *tbl_customer_auxiliary) {
 }
 
 __global__ void prepare_ycsb_kernel(
