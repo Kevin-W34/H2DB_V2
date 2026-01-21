@@ -10,8 +10,6 @@
 #include "cooperative_groups/scan.h"
 #include "cooperative_groups/reduce.h"
 
-#define GACCO_FALLBACK 1
-
 GACCOHandle::GACCOHandle(const WorkloadConfig &config)
 	: config_(config), batch_size_(config.batch_size),
 	  neworder_size_(config.batch_size * config.txn_rate),
@@ -353,75 +351,182 @@ void GACCOHandle::run(void *gpu_db_handle) {
 	if (config_.benchmark == TPCC) {
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 		if (neworder_size_ > 0) {
-			prepare_neworder_kernel<<<(neworder_size_ + 255) / 256, 256, 0, exec_stream_>>>(
-				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+			// prepare_neworder_kernel<<<(neworder_size_ + 255) / 256, 256, 0, exec_stream_>>>(
+			// 	neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+			// 	neworder_results_d_, payment_results_d_, txn_aux_d_,
+			// 	tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
+			// 	tbl_customer_access_table_d_, tbl_history_access_table_d_,
+			// 	tbl_neworder_access_table_d_, tbl_order_access_table_d_,
+			// 	tbl_orderline_access_table_d_, tbl_stock_access_table_d_,
+			// 	tbl_item_access_table_d_,
+			// 	tbl_warehouse_auxiliary_table_d_, tbl_district_auxiliary_table_d_,
+			// 	tbl_customer_auxiliary_table_d_, tbl_history_auxiliary_table_d_,
+			// 	tbl_neworder_auxiliary_table_d_, tbl_order_auxiliary_table_d_,
+			// 	tbl_orderline_auxiliary_table_d_, tbl_stock_auxiliary_table_d_,
+			// 	tbl_item_auxiliary_table_d_,
+			// 	tpcc_db->get_customer_clast_index());
+			// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+			prepare_neworder_warehouse_kernel<<<(neworder_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+				neworder_size_, payment_size_,
+				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
-				tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
-				tbl_customer_access_table_d_, tbl_history_access_table_d_,
-				tbl_neworder_access_table_d_, tbl_order_access_table_d_,
-				tbl_orderline_access_table_d_, tbl_stock_access_table_d_,
-				tbl_item_access_table_d_,
-				tbl_warehouse_auxiliary_table_d_, tbl_district_auxiliary_table_d_,
-				tbl_customer_auxiliary_table_d_, tbl_history_auxiliary_table_d_,
-				tbl_neworder_auxiliary_table_d_, tbl_order_auxiliary_table_d_,
-				tbl_orderline_auxiliary_table_d_, tbl_stock_auxiliary_table_d_,
-				tbl_item_auxiliary_table_d_,
+				tbl_warehouse_access_table_d_,
+				tbl_warehouse_auxiliary_table_d_);
+			prepare_neworder_district_kernel<<<(neworder_size_ + 255) / 256,256,0,district_stream_>>>(
+				neworder_size_, payment_size_,
+				neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tbl_district_access_table_d_,
+				tbl_district_auxiliary_table_d_);
+			prepare_neworder_customer_kernel<<<(neworder_size_ + 255) / 256,256,0,customer_stream_>>>(
+				neworder_size_, payment_size_,
+				neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tbl_customer_access_table_d_,
+				tbl_customer_auxiliary_table_d_,
 				tpcc_db->get_customer_clast_index());
-			CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
-			prepare_neworder_auxiliary();
-			exec_neworder_kernel<<<(neworder_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
-				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+			prepare_neworder_stock_kernel<<<(neworder_size_ * MAX_OL_CNT + 255) / 256,256,0,stock_stream_>>>(
+				neworder_size_, payment_size_,
+				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
-				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-				tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
-				tbl_customer_access_table_d_, tbl_history_access_table_d_,
-				tbl_neworder_access_table_d_, tbl_order_access_table_d_,
-				tbl_orderline_access_table_d_, tbl_stock_access_table_d_,
-				tbl_item_access_table_d_,
-				tbl_warehouse_auxiliary_table_d_, tbl_district_auxiliary_table_d_,
-				tbl_customer_auxiliary_table_d_, tbl_history_auxiliary_table_d_,
-				tbl_neworder_auxiliary_table_d_, tbl_order_auxiliary_table_d_,
-				tbl_orderline_auxiliary_table_d_, tbl_stock_auxiliary_table_d_,
-				tbl_item_auxiliary_table_d_);
-			CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+				tbl_stock_access_table_d_,
+				tbl_stock_auxiliary_table_d_);
+
+			prepare_neworder_auxiliary();
+
+			// exec_neworder_kernel<<<(batch_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
+			// 	neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+			// 	neworder_results_d_, payment_results_d_, txn_aux_d_,
+			// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+			// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+			// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+			// 	tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
+			// 	tbl_customer_access_table_d_, tbl_history_access_table_d_,
+			// 	tbl_neworder_access_table_d_, tbl_order_access_table_d_,
+			// 	tbl_orderline_access_table_d_, tbl_stock_access_table_d_,
+			// 	tbl_item_access_table_d_,
+			// 	tbl_warehouse_auxiliary_table_d_, tbl_district_auxiliary_table_d_,
+			// 	tbl_customer_auxiliary_table_d_, tbl_history_auxiliary_table_d_,
+			// 	tbl_neworder_auxiliary_table_d_, tbl_order_auxiliary_table_d_,
+			// 	tbl_orderline_auxiliary_table_d_, tbl_stock_auxiliary_table_d_,
+			// 	tbl_item_auxiliary_table_d_);
+			// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+
+			exec_neworder_warehouse_kernel<<<(tbl_warehouse_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+				neworder_size_, payment_size_,
+				neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tpcc_db->get_warehouse(),
+				tbl_warehouse_size_,
+				tbl_warehouse_access_table_d_,
+				tbl_warehouse_auxiliary_table_d_);
+			exec_neworder_district_kernel<<<(tbl_district_size_ + 255) / 256,256,0,district_stream_>>>(
+				neworder_size_, payment_size_,
+				neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tpcc_db->get_district(),
+				tbl_district_size_,
+				tbl_district_access_table_d_,
+				tbl_district_auxiliary_table_d_);
+			exec_neworder_customer_kernel<<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
+				neworder_size_, payment_size_,
+				neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tpcc_db->get_customer(),
+				tbl_customer_size_,
+				tbl_customer_access_table_d_,
+				tbl_customer_auxiliary_table_d_);
+			exec_neworder_stock_kernel<<<(tbl_stock_size_ + 255) / 256,256,0,stock_stream_>>>(
+				neworder_size_, payment_size_,
+				neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tpcc_db->get_stock(), tpcc_db->get_item(),
+				tbl_stock_size_, tbl_item_size_,
+				tbl_stock_access_table_d_, tbl_item_access_table_d_,
+				tbl_stock_auxiliary_table_d_, tbl_item_auxiliary_table_d_);
+
+			CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
+			CUDA_CHECK(cudaStreamSynchronize(district_stream_));
+			CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
+			CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 		}
 		reset_auxliary_struct();
 		if (payment_size_ > 0) {
-			prepare_payment_kernel<<<(payment_size_ + 255) / 256, 256, 0, exec_stream_>>>(
+			// prepare_payment_kernel<<<(payment_size_ + 255) / 256, 256, 0, exec_stream_>>>(
+			// 	neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+			// 	neworder_results_d_, payment_results_d_, txn_aux_d_,
+			// 	tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
+			// 	tbl_customer_access_table_d_, tbl_history_access_table_d_,
+			// 	tbl_neworder_access_table_d_, tbl_order_access_table_d_,
+			// 	tbl_orderline_access_table_d_, tbl_stock_access_table_d_,
+			// 	tbl_item_access_table_d_,
+			// 	tbl_warehouse_auxiliary_table_d_, tbl_district_auxiliary_table_d_,
+			// 	tbl_customer_auxiliary_table_d_, tbl_history_auxiliary_table_d_,
+			// 	tbl_neworder_auxiliary_table_d_, tbl_order_auxiliary_table_d_,
+			// 	tbl_orderline_auxiliary_table_d_, tbl_stock_auxiliary_table_d_,
+			// 	tbl_item_auxiliary_table_d_,
+			// 	tpcc_db->get_customer_clast_index());
+			// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+
+			prepare_payment_warehouse_kernel<<<(payment_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
-				tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
-				tbl_customer_access_table_d_, tbl_history_access_table_d_,
-				tbl_neworder_access_table_d_, tbl_order_access_table_d_,
-				tbl_orderline_access_table_d_, tbl_stock_access_table_d_,
-				tbl_item_access_table_d_,
-				tbl_warehouse_auxiliary_table_d_, tbl_district_auxiliary_table_d_,
-				tbl_customer_auxiliary_table_d_, tbl_history_auxiliary_table_d_,
-				tbl_neworder_auxiliary_table_d_, tbl_order_auxiliary_table_d_,
-				tbl_orderline_auxiliary_table_d_, tbl_stock_auxiliary_table_d_,
-				tbl_item_auxiliary_table_d_,
+				tbl_warehouse_access_table_d_,
+				tbl_warehouse_auxiliary_table_d_);
+			prepare_payment_district_kernel<<<(payment_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tbl_district_access_table_d_,
+				tbl_district_auxiliary_table_d_);
+			prepare_payment_customer_kernel<<<(payment_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tbl_customer_access_table_d_,
+				tbl_customer_auxiliary_table_d_,
 				tpcc_db->get_customer_clast_index());
-			CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 			prepare_payment_auxiliary();
-			exec_payment_kernel<<<(payment_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
+			// exec_payment_kernel<<<(batch_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
+			// 	neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+			// 	neworder_results_d_, payment_results_d_, txn_aux_d_,
+			// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
+			// 	tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
+			// 	tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
+			// 	tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
+			// 	tbl_customer_access_table_d_, tbl_history_access_table_d_,
+			// 	tbl_neworder_access_table_d_, tbl_order_access_table_d_,
+			// 	tbl_orderline_access_table_d_, tbl_stock_access_table_d_,
+			// 	tbl_item_access_table_d_,
+			// 	tbl_warehouse_auxiliary_table_d_, tbl_district_auxiliary_table_d_,
+			// 	tbl_customer_auxiliary_table_d_, tbl_history_auxiliary_table_d_,
+			// 	tbl_neworder_auxiliary_table_d_, tbl_order_auxiliary_table_d_,
+			// 	tbl_orderline_auxiliary_table_d_, tbl_stock_auxiliary_table_d_,
+			// 	tbl_item_auxiliary_table_d_);
+			// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+
+			exec_payment_warehouse_kernel<<<(tbl_warehouse_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
-				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
-				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
-				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
-				tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
-				tbl_customer_access_table_d_, tbl_history_access_table_d_,
-				tbl_neworder_access_table_d_, tbl_order_access_table_d_,
-				tbl_orderline_access_table_d_, tbl_stock_access_table_d_,
-				tbl_item_access_table_d_,
-				tbl_warehouse_auxiliary_table_d_, tbl_district_auxiliary_table_d_,
-				tbl_customer_auxiliary_table_d_, tbl_history_auxiliary_table_d_,
-				tbl_neworder_auxiliary_table_d_, tbl_order_auxiliary_table_d_,
-				tbl_orderline_auxiliary_table_d_, tbl_stock_auxiliary_table_d_,
-				tbl_item_auxiliary_table_d_);
-			CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+				tpcc_db->get_warehouse(),
+				tbl_warehouse_size_,
+				tbl_warehouse_access_table_d_,
+				tbl_warehouse_auxiliary_table_d_);
+			exec_payment_district_kernel<<<(tbl_district_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tpcc_db->get_district(),
+				tbl_district_size_,
+				tbl_district_access_table_d_,
+				tbl_district_auxiliary_table_d_);
+			exec_payment_customer_kernel<<<(tbl_customer_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
+				neworder_results_d_, payment_results_d_, txn_aux_d_,
+				tpcc_db->get_customer(),
+				tbl_customer_size_,
+				tbl_customer_access_table_d_,
+				tbl_customer_auxiliary_table_d_);
+			CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
+			CUDA_CHECK(cudaStreamSynchronize(district_stream_));
+			CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 		}
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
@@ -434,7 +539,9 @@ void GACCOHandle::run(void *gpu_db_handle) {
 		exec_ycsb_kernel<<<(batch_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
 			batch_size_, ycsb_query_d_, ycsb_results_d_,
 			txn_aux_d_, ycsb_db->get_ycsb(),
-			tbl_ycsb_access_table_d_, tbl_ycsb_auxiliary_table_d_);
+			tbl_ycsb_size_,
+			tbl_ycsb_access_table_d_,
+			tbl_ycsb_auxiliary_table_d_);
 		CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 	} else {
 	}
@@ -445,21 +552,13 @@ void GACCOHandle::run(void *gpu_db_handle) {
 }
 
 void GACCOHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
-	commit_cnt = neworder_size_ + payment_size_;
+	commit_cnt = batch_size_;
 	abort_cnt = 0;
 	total_commit_cnt_ += commit_cnt;
 	total_abort_cnt_ += abort_cnt;
 }
 
 void GACCOHandle::reset_auxliary_struct() {
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->neworder_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->history_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->orderline_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
 	CUDA_CHECK(cudaMemcpyAsync(txn_aux_d_,txn_aux_h_,
 		sizeof(GACCO_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
 
@@ -532,17 +631,8 @@ void GACCOHandle::reset_auxliary_struct() {
 }
 
 void GACCOHandle::clear_auxiliary_struct() {
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->order_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->neworder_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->history_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
-	CUDA_CHECK(cudaMemsetAsync(txn_aux_h_->orderline_id,0,
-		tbl_district_size_*sizeof(uint32_t),copy_stream_));
 	CUDA_CHECK(cudaMemcpyAsync(txn_aux_d_,txn_aux_h_,
 		sizeof(GACCO_Txn_Aux),cudaMemcpyHostToDevice,copy_stream_));
-
 
 	if (config_.benchmark == TPCC) {
 		CUDA_CHECK(cudaMemsetAsync(neworder_query_d_,0,
@@ -553,6 +643,7 @@ void GACCOHandle::clear_auxiliary_struct() {
 			neworder_size_*sizeof(GACCO_neworder_result),copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(payment_results_d_,0,
 			payment_size_*sizeof(GACCO_payment_result),copy_stream_));
+
 		tbl_warehouse_access_table_h_->num_accesses = 0;
 		CUDA_CHECK(cudaMemsetAsync(tbl_warehouse_access_table_h_->object_ids,0xff,
 			batch_size_*sizeof(uint32_t),copy_stream_));
@@ -639,17 +730,17 @@ void GACCOHandle::prepare_neworder_auxiliary() {
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->txn_ids, tbl_warehouse_access_table_h_->txn_ids_out,
 		tbl_warehouse_access_table_h_->object_ids, tbl_warehouse_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->txn_ids, tbl_district_access_table_h_->txn_ids_out,
 		tbl_district_access_table_h_->object_ids, tbl_district_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->txn_ids, tbl_customer_access_table_h_->txn_ids_out,
 		tbl_customer_access_table_h_->object_ids, tbl_customer_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
 		tbl_stock_access_table_h_->txn_ids, tbl_stock_access_table_h_->txn_ids_out,
@@ -660,17 +751,17 @@ void GACCOHandle::prepare_neworder_auxiliary() {
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->object_ids_out, tbl_warehouse_access_table_h_->object_ids,
 		tbl_warehouse_access_table_h_->txn_ids_out, tbl_warehouse_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->object_ids_out, tbl_district_access_table_h_->object_ids,
 		tbl_district_access_table_h_->txn_ids_out, tbl_district_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->object_ids_out, tbl_customer_access_table_h_->object_ids,
 		tbl_customer_access_table_h_->txn_ids_out, tbl_customer_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
+		neworder_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
 		tbl_stock_access_table_h_->object_ids_out, tbl_stock_access_table_h_->object_ids,
@@ -694,30 +785,6 @@ void GACCOHandle::prepare_neworder_auxiliary() {
 		tbl_stock_auxiliary_table_h_->hist, tbl_stock_auxiliary_table_h_->offset,
 		cub::Sum(), 0, tbl_stock_size_, stock_stream_);
 
-	init_warehouse_lock<<<(tbl_warehouse_size_ + 255) / 256,256,0,warehouse_stream_>>>(
-		neworder_size_, payment_size_,
-		neworder_query_d_, payment_query_d_,
-		neworder_results_d_, payment_results_d_,
-		txn_aux_d_, tbl_warehouse_access_table_d_,
-		tbl_warehouse_auxiliary_table_d_, tbl_warehouse_size_);
-	init_district_lock<<<(tbl_district_size_ + 255) / 256,256,0,district_stream_>>>(
-		neworder_size_, payment_size_,
-		neworder_query_d_, payment_query_d_,
-		neworder_results_d_, payment_results_d_,
-		txn_aux_d_, tbl_district_access_table_d_,
-		tbl_district_auxiliary_table_d_, tbl_district_size_);
-	init_customer_lock<<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
-		neworder_size_, payment_size_,
-		neworder_query_d_, payment_query_d_,
-		neworder_results_d_, payment_results_d_,
-		txn_aux_d_, tbl_customer_access_table_d_,
-		tbl_customer_auxiliary_table_d_, tbl_customer_size_);
-	init_stock_lock<<<(tbl_stock_size_ + 255) / 256,256,0,stock_stream_>>>(
-		neworder_size_, payment_size_,
-		neworder_query_d_, payment_query_d_,
-		neworder_results_d_, payment_results_d_,
-		txn_aux_d_, tbl_stock_access_table_d_,
-		tbl_stock_auxiliary_table_d_, tbl_stock_size_);
 	CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(district_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
@@ -729,43 +796,33 @@ void GACCOHandle::prepare_payment_auxiliary() {
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->txn_ids, tbl_warehouse_access_table_h_->txn_ids_out,
 		tbl_warehouse_access_table_h_->object_ids, tbl_warehouse_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		payment_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->txn_ids, tbl_district_access_table_h_->txn_ids_out,
 		tbl_district_access_table_h_->object_ids, tbl_district_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		payment_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->txn_ids, tbl_customer_access_table_h_->txn_ids_out,
 		tbl_customer_access_table_h_->object_ids, tbl_customer_access_table_h_->object_ids_out,
-		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
-	cub::DeviceRadixSort::SortPairs(
-		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
-		tbl_stock_access_table_h_->txn_ids, tbl_stock_access_table_h_->txn_ids_out,
-		tbl_stock_access_table_h_->object_ids, tbl_stock_access_table_h_->object_ids_out,
-		MAX_OL_CNT * neworder_size_, 0, sizeof(uint32_t) * 8, stock_stream_);
+		payment_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 
 	cub::DeviceRadixSort::SortPairs(
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		tbl_warehouse_access_table_h_->object_ids_out, tbl_warehouse_access_table_h_->object_ids,
 		tbl_warehouse_access_table_h_->txn_ids_out, tbl_warehouse_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
+		payment_size_, 0, sizeof(uint32_t) * 8, warehouse_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		district_sort_temp_storage_, district_sort_temp_storage_bytes_,
 		tbl_district_access_table_h_->object_ids_out, tbl_district_access_table_h_->object_ids,
 		tbl_district_access_table_h_->txn_ids_out, tbl_district_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
+		payment_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 	cub::DeviceRadixSort::SortPairs(
 		customer_sort_temp_storage_, customer_sort_temp_storage_bytes_,
 		tbl_customer_access_table_h_->object_ids_out, tbl_customer_access_table_h_->object_ids,
 		tbl_customer_access_table_h_->txn_ids_out, tbl_customer_access_table_h_->txn_ids,
-		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
-	cub::DeviceRadixSort::SortPairs(
-		stock_sort_temp_storage_, stock_sort_temp_storage_bytes_,
-		tbl_stock_access_table_h_->object_ids_out, tbl_stock_access_table_h_->object_ids,
-		tbl_stock_access_table_h_->txn_ids_out, tbl_stock_access_table_h_->txn_ids,
-		MAX_OL_CNT * neworder_size_, 0, sizeof(uint32_t) * 8, stock_stream_);
+		payment_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 
 	cub::DeviceScan::ExclusiveScan(
 		warehouse_scan_temp_storage_, warehouse_scan_temp_storage_bytes_,
@@ -779,39 +836,10 @@ void GACCOHandle::prepare_payment_auxiliary() {
 		customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
 		tbl_customer_auxiliary_table_h_->hist, tbl_customer_auxiliary_table_h_->offset,
 		cub::Sum(), 0, tbl_customer_size_, customer_stream_);
-	cub::DeviceScan::ExclusiveScan(
-		stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
-		tbl_stock_auxiliary_table_h_->hist, tbl_stock_auxiliary_table_h_->offset,
-		cub::Sum(), 0, tbl_stock_size_, stock_stream_);
 
-	init_warehouse_lock<<<(tbl_warehouse_size_ + 255) / 256,256,0,warehouse_stream_>>>(
-		neworder_size_, payment_size_,
-		neworder_query_d_, payment_query_d_,
-		neworder_results_d_, payment_results_d_,
-		txn_aux_d_, tbl_warehouse_access_table_d_,
-		tbl_warehouse_auxiliary_table_d_, tbl_warehouse_size_);
-	init_district_lock<<<(tbl_district_size_ + 255) / 256,256,0,district_stream_>>>(
-		neworder_size_, payment_size_,
-		neworder_query_d_, payment_query_d_,
-		neworder_results_d_, payment_results_d_,
-		txn_aux_d_, tbl_district_access_table_d_,
-		tbl_district_auxiliary_table_d_, tbl_district_size_);
-	init_customer_lock<<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
-		neworder_size_, payment_size_,
-		neworder_query_d_, payment_query_d_,
-		neworder_results_d_, payment_results_d_,
-		txn_aux_d_, tbl_customer_access_table_d_,
-		tbl_customer_auxiliary_table_d_, tbl_customer_size_);
-	init_stock_lock<<<(tbl_stock_size_ + 255) / 256,256,0,stock_stream_>>>(
-		neworder_size_, payment_size_,
-		neworder_query_d_, payment_query_d_,
-		neworder_results_d_, payment_results_d_,
-		txn_aux_d_, tbl_stock_access_table_d_,
-		tbl_stock_auxiliary_table_d_, tbl_stock_size_);
 	CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(district_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
-	CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 }
 
 void GACCOHandle::prepare_ycsb_auxiliary() {
@@ -829,10 +857,6 @@ void GACCOHandle::prepare_ycsb_auxiliary() {
 		ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
 		tbl_ycsb_auxiliary_table_h_->hist, tbl_ycsb_auxiliary_table_h_->offset,
 		cub::Sum(), 0, tbl_ycsb_size_, ycsb_stream_);
-	init_ycsb_lock<<<(tbl_ycsb_size_ + 255) / 256,256,0,ycsb_stream_>>>(
-		batch_size_ * YCSB_REQ_PER_TXN, ycsb_query_d_, ycsb_results_d_,
-		txn_aux_d_, tbl_ycsb_access_table_d_,
-		tbl_ycsb_auxiliary_table_d_, tbl_ycsb_size_);
 	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 }
 
@@ -904,6 +928,112 @@ __global__ void prepare_neworder_kernel(
 	}
 }
 
+__global__ void prepare_neworder_warehouse_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	GACCO_Access_Table *tbl_warehouse_record,
+	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < neworder_cnt) {
+		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+		uint32_t offset = 0;
+		if (active.thread_rank() == 0) {
+			offset = atomicAdd(&tbl_warehouse_record->num_accesses, active.num_threads());
+		}
+		offset = active.shfl(offset, 0) + active.thread_rank();;
+		auto w_id = neworder_query[thID].no_w_id - 1;
+		tbl_warehouse_record->object_ids[offset] = w_id;
+		tbl_warehouse_record->txn_ids[offset] = thID;
+		atomicAdd(&tbl_warehouse_auxiliary->hist[w_id], 1);
+	}
+}
+
+__global__ void prepare_neworder_district_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	GACCO_Access_Table *tbl_district_record,
+	GACCO_Auxiliary_Table *tbl_district_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < neworder_cnt) {
+		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+		auto w_id = neworder_query[thID].no_w_id - 1;
+		uint32_t offset = 0;
+		if (active.thread_rank() == 0) {
+			offset = atomicAdd(&tbl_district_record->num_accesses, active.num_threads());
+		}
+		offset = active.shfl(offset, 0) + active.thread_rank();
+		auto d_id = neworder_query[thID].no_d_id - 1;
+		tbl_district_record->object_ids[offset] = w_id * DIST_PER_WH + d_id;
+		tbl_district_record->txn_ids[offset] = thID;
+		atomicAdd(&tbl_district_auxiliary->hist[w_id * DIST_PER_WH + d_id], 1);
+	}
+}
+
+__global__ void prepare_neworder_customer_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	GACCO_Access_Table *tbl_customer_record,
+	GACCO_Auxiliary_Table *tbl_customer_auxiliary,
+	const CUSTOMER_clast_index *customer_clast_index) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < neworder_cnt) {
+		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+		auto w_id = neworder_query[thID].no_w_id - 1;
+		auto d_id = neworder_query[thID].no_d_id - 1;
+		uint32_t offset = 0;
+		if (active.thread_rank() == 0) {
+			offset = atomicAdd(&tbl_customer_record->num_accesses, active.num_threads());
+		}
+		offset = active.shfl(offset, 0) + active.thread_rank();
+		auto c_id = neworder_query[thID].no_c_id - 1;
+		tbl_customer_record->object_ids[offset] = (w_id * DIST_PER_WH + d_id) * CUST_PER_DIST + c_id;
+		tbl_customer_record->txn_ids[offset] = thID;
+		atomicAdd(&tbl_customer_auxiliary->hist[(w_id * DIST_PER_WH + d_id) * CUST_PER_DIST + c_id], 1);
+	}
+}
+
+__global__ void prepare_neworder_stock_kernel(
+	int neworder_cnt, int payment_cnt,
+	TPCC_Neworder_query *neworder_query,
+	TPCC_Payment_query *payment_query,
+	GACCO_neworder_result *neworder_result,
+	GACCO_payment_result *payment_result,
+	GACCO_Txn_Aux *txn_aux,
+	GACCO_Access_Table *tbl_stock_record,
+	GACCO_Auxiliary_Table *tbl_stock_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < neworder_cnt * MAX_OL_CNT) {
+		auto n_id = thID / MAX_OL_CNT;
+		auto inside_idx = thID % MAX_OL_CNT;
+		auto no_ol_cnt = neworder_query[n_id].no_ol_cnt;
+		if (n_id < neworder_cnt && inside_idx < no_ol_cnt) {
+			cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+			uint32_t offset = 0;
+			if (active.thread_rank() == 0) {
+				offset = atomicAdd(&tbl_stock_record->num_accesses, active.num_threads());
+			}
+			offset = active.shfl(offset, 0) + active.thread_rank();
+			auto s_w_id = neworder_query[n_id].no_s_w_id[inside_idx] - 1;
+			auto s_i_id = neworder_query[n_id].no_i_id[inside_idx] - 1;
+			tbl_stock_record->object_ids[offset] = s_w_id * MAX_ITEMS + s_i_id;
+			tbl_stock_record->txn_ids[offset] = thID;
+			atomicAdd(&tbl_stock_auxiliary->hist[s_w_id * MAX_ITEMS + s_i_id], 1);
+		}
+	}
+}
+
 __global__ void prepare_payment_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -965,7 +1095,7 @@ __global__ void prepare_payment_kernel(
 	}
 }
 
-__global__ void init_warehouse_lock(
+__global__ void prepare_payment_warehouse_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
@@ -973,20 +1103,23 @@ __global__ void init_warehouse_lock(
 	GACCO_payment_result *payment_result,
 	GACCO_Txn_Aux *txn_aux,
 	GACCO_Access_Table *tbl_warehouse_record,
-	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary,
-	uint32_t tbl_warehouse_size) {
+	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	if (thID < tbl_warehouse_size) {
-		if (tbl_warehouse_auxiliary->hist[thID] > 0) {
-			auto offset = tbl_warehouse_auxiliary->offset[thID];
-			tbl_warehouse_auxiliary->lock[thID] = tbl_warehouse_record->txn_ids[offset];
-		} else {
-			tbl_warehouse_auxiliary->lock[thID] = 0xffffffff;
+	if (thID < payment_cnt) {
+		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+		auto w_id = payment_query[thID].p_w_id - 1;
+		uint32_t offset = 0;
+		if (active.thread_rank() == 0) {
+			offset = atomicAdd(&tbl_warehouse_record->num_accesses, active.num_threads());
 		}
+		offset = active.shfl(offset, 0) + active.thread_rank();
+		tbl_warehouse_record->object_ids[offset] = w_id;
+		tbl_warehouse_record->txn_ids[offset] = thID;
+		atomicAdd(&tbl_warehouse_auxiliary->hist[w_id], 1);
 	}
 }
 
-__global__ void init_district_lock(
+__global__ void prepare_payment_district_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
@@ -994,20 +1127,24 @@ __global__ void init_district_lock(
 	GACCO_payment_result *payment_result,
 	GACCO_Txn_Aux *txn_aux,
 	GACCO_Access_Table *tbl_district_record,
-	GACCO_Auxiliary_Table *tbl_district_auxiliary,
-	uint32_t tbl_district_size) {
+	GACCO_Auxiliary_Table *tbl_district_auxiliary) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	if (thID < tbl_district_size) {
-		if (tbl_district_auxiliary->hist[thID] > 0) {
-			auto offset = tbl_district_auxiliary->offset[thID];
-			tbl_district_auxiliary->lock[thID] = tbl_district_record->txn_ids[offset];
-		} else {
-			tbl_district_auxiliary->lock[thID] = 0xffffffff;
+	if (thID < payment_cnt) {
+		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+		auto w_id = payment_query[thID].p_w_id - 1;
+		uint32_t offset = 0;
+		if (active.thread_rank() == 0) {
+			offset = atomicAdd(&tbl_district_record->num_accesses, active.num_threads());
 		}
+		offset = active.shfl(offset, 0) + active.thread_rank();;
+		auto d_id = payment_query[thID].p_d_id - 1;
+		tbl_district_record->object_ids[offset] = w_id * DIST_PER_WH + d_id;
+		tbl_district_record->txn_ids[offset] = thID;
+		atomicAdd(&tbl_district_auxiliary->hist[w_id * DIST_PER_WH + d_id], 1);
 	}
 }
 
-__global__ void init_customer_lock(
+__global__ void prepare_payment_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
 	TPCC_Payment_query *payment_query,
@@ -1016,36 +1153,28 @@ __global__ void init_customer_lock(
 	GACCO_Txn_Aux *txn_aux,
 	GACCO_Access_Table *tbl_customer_record,
 	GACCO_Auxiliary_Table *tbl_customer_auxiliary,
-	uint32_t tbl_customer_size) {
+	const CUSTOMER_clast_index *customer_clast_index) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	if (thID < tbl_customer_size) {
-		if (tbl_customer_auxiliary->hist[thID] > 0) {
-			auto offset = tbl_customer_auxiliary->offset[thID];
-			tbl_customer_auxiliary->lock[thID] = tbl_customer_record->txn_ids[offset];
-		} else {
-			tbl_customer_auxiliary->lock[thID] = 0xffffffff;
+	if (thID < payment_cnt) {
+		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+		uint32_t offset = 0;
+		if (active.thread_rank() == 0) {
+			offset = atomicAdd(&tbl_customer_record->num_accesses, active.num_threads());
 		}
-	}
-}
-
-__global__ void init_stock_lock(
-	int neworder_cnt, int payment_cnt,
-	TPCC_Neworder_query *neworder_query,
-	TPCC_Payment_query *payment_query,
-	GACCO_neworder_result *neworder_result,
-	GACCO_payment_result *payment_result,
-	GACCO_Txn_Aux *txn_aux,
-	GACCO_Access_Table *tbl_stock_record,
-	GACCO_Auxiliary_Table *tbl_stock_auxiliary,
-	uint32_t tbl_stock_size) {
-	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	if (thID < tbl_stock_size) {
-		if (tbl_stock_auxiliary->hist[thID] > 0) {
-			auto offset = tbl_stock_auxiliary->offset[thID];
-			tbl_stock_auxiliary->lock[thID] = tbl_stock_record->txn_ids[offset];
+		offset = active.shfl(offset, 0) + active.thread_rank();
+		auto c_w_id = payment_query[thID].p_c_w_id - 1;
+		auto c_d_id = payment_query[thID].p_c_d_id - 1;
+		uint32_t c_id = 0;
+		if (payment_query[thID].p_by_last_name) {
+			c_id = tpcc_payment_customer_find_id(thID, payment_query,
+			                                     customer_clast_index) - 1;
 		} else {
-			tbl_stock_auxiliary->lock[thID] = 0xffffffff;
+			c_id = payment_query[thID].p_c_id - 1;
 		}
+		payment_result[thID].c_id = c_id;
+		tbl_customer_record->object_ids[offset] = (c_w_id * DIST_PER_WH + c_d_id) * CUST_PER_DIST + c_id;
+		tbl_customer_record->txn_ids[offset] = thID;
+		atomicAdd(&tbl_customer_auxiliary->hist[(c_w_id * DIST_PER_WH + c_d_id) * CUST_PER_DIST + c_id], 1);
 	}
 }
 
@@ -1077,7 +1206,6 @@ __global__ void exec_neworder_kernel(
 		auto w_id = neworder_query[warpID].no_w_id - 1;
 		auto idx = w_id;
 		bool done = false;
-		int spin = 0;
 		while (!done) {
 			volatile uint32_t current_lock = tbl_warehouse_auxiliary->lock[idx];
 			if (current_lock == txn_id) {
@@ -1096,14 +1224,9 @@ __global__ void exec_neworder_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > GACCO_FALLBACK) {
-				// 记录错误、标记 abort、或者直接 break
-				break;
-			}
 		}
 
 		done = false;
-		spin = 0;
 		auto d_id = neworder_query[warpID].no_d_id - 1;
 		idx = w_id * DIST_PER_WH + d_id;
 		while (!done) {
@@ -1125,14 +1248,9 @@ __global__ void exec_neworder_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > GACCO_FALLBACK) {
-				// 记录错误、标记 abort、或者直接 break
-				break;
-			}
 		}
 
 		done = false;
-		spin = 0;
 		auto c_id = neworder_query[warpID].no_c_id - 1;
 		idx = w_id * DIST_PER_WH * CUST_PER_DIST + d_id * CUST_PER_DIST + c_id;
 		while (!done) {
@@ -1155,22 +1273,16 @@ __global__ void exec_neworder_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > GACCO_FALLBACK) {
-				// 记录错误、标记 abort、或者直接 break
-				break;
-			}
 		}
 	}
 
 	// warpID = thID >> 5;
 	if (warpID < neworder_cnt) {
 		bool done = false;
-		int spin = 0;
 		auto txn_id = neworder_query[warpID].txn_id;
 		auto w_id = neworder_query[warpID].no_w_id - 1;
 		for (int i = laneID; i < neworder_query[warpID].no_ol_cnt; i += 32) {
 			done = false;
-			spin = 0;
 			auto s_w_id = neworder_query[warpID].no_s_w_id[i] - 1;
 			auto s_i_id = neworder_query[warpID].no_i_id[i] - 1;
 			auto idx = s_w_id * MAX_ITEMS + s_i_id;
@@ -1181,9 +1293,9 @@ __global__ void exec_neworder_kernel(
 					auto cur = atomicAdd(&tbl_stock_auxiliary->offset[idx], 1);
 
 					tbl_stock[idx].S_QUANTITY -= neworder_query[warpID].no_qty[i];
-					tbl_stock[idx].S_YTD *= tbl_item[s_i_id].I_PRICE * neworder_query[warpID].no_qty[i];
+					tbl_stock[idx].S_YTD += tbl_item[s_i_id].I_PRICE * neworder_query[warpID].no_qty[i];
 					tbl_stock[idx].S_ORDER_CNT += 1;
-					tbl_stock[idx].S_REMOTE_CNT = s_w_id == w_id ? 0 : 1;
+					tbl_stock[idx].S_REMOTE_CNT += s_w_id == w_id ? 0 : 1;
 
 					// B. 释放锁 (Advance Lock)
 					auto next_offset = cur + 1;
@@ -1195,10 +1307,6 @@ __global__ void exec_neworder_kernel(
 					atomicExch(&tbl_stock_auxiliary->lock[idx], next_owner);
 					// C. 标记完成，退出当前循环
 					done = true;
-				}
-				if (++spin > GACCO_FALLBACK) {
-					// 记录错误、标记 abort、或者直接 break
-					break;
 				}
 			}
 		}
@@ -1213,8 +1321,18 @@ __global__ void exec_neworder_warehouse_kernel(
 	GACCO_payment_result *payment_result,
 	GACCO_Txn_Aux *txn_aux,
 	WAREHOUSE_Table *tbl_warehouse,
+	size_t tbl_warehouse_size,
 	GACCO_Access_Table *tbl_warehouse_record,
 	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < tbl_warehouse_size) {
+		auto cnt = 0;
+		while (cnt < tbl_warehouse_auxiliary->hist[thID]) {
+			auto cur = atomicAdd(&tbl_warehouse_auxiliary->offset[thID], 1);
+			volatile auto w_tax = tbl_warehouse[thID].W_TAX;
+			++cnt;
+		}
+	}
 }
 
 __global__ void exec_neworder_district_kernel(
@@ -1225,8 +1343,18 @@ __global__ void exec_neworder_district_kernel(
 	GACCO_payment_result *payment_result,
 	GACCO_Txn_Aux *txn_aux,
 	DISTRICT_Table *tbl_district,
+	size_t tbl_district_size,
 	GACCO_Access_Table *tbl_district_record,
 	GACCO_Auxiliary_Table *tbl_district_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < tbl_district_size) {
+		auto cnt = 0;
+		while (cnt < tbl_district_auxiliary->hist[thID]) {
+			auto cur = atomicAdd(&tbl_district_auxiliary->offset[thID], 1);
+			volatile auto d_tax = tbl_district[thID].D_TAX;
+			++cnt;
+		}
+	}
 }
 
 __global__ void exec_neworder_customer_kernel(
@@ -1237,8 +1365,18 @@ __global__ void exec_neworder_customer_kernel(
 	GACCO_payment_result *payment_result,
 	GACCO_Txn_Aux *txn_aux,
 	CUSTOMER_Table *tbl_customer,
+	size_t tbl_customer_size,
 	GACCO_Access_Table *tbl_customer_record,
 	GACCO_Auxiliary_Table *tbl_customer_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < tbl_customer_size) {
+		auto cnt = 0;
+		while (cnt < tbl_customer_auxiliary->hist[thID]) {
+			auto cur = atomicAdd(&tbl_customer_auxiliary->offset[thID], 1);
+			volatile auto c_credit = tbl_customer[thID].C_CREDIT;
+			++cnt;
+		}
+	}
 }
 
 __global__ void exec_neworder_stock_kernel(
@@ -1249,10 +1387,28 @@ __global__ void exec_neworder_stock_kernel(
 	GACCO_payment_result *payment_result,
 	GACCO_Txn_Aux *txn_aux,
 	STOCK_Table *tbl_stock, ITEM_Table *tbl_item,
+	size_t tbl_stock_size, size_t tbl_item_size,
 	GACCO_Access_Table *tbl_stock_record, GACCO_Access_Table *tbl_item_record,
 	GACCO_Auxiliary_Table *tbl_stock_auxiliary, GACCO_Auxiliary_Table *tbl_item_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < tbl_stock_size) {
+		auto cnt = 0;
+		while (cnt < tbl_stock_auxiliary->hist[thID]) {
+			auto cur = atomicAdd(&tbl_stock_auxiliary->offset[thID], 1);
+			auto txn_id_out = tbl_stock_record->txn_ids[cur];
+			auto query_id = txn_id_out / MAX_OL_CNT;
+			auto inside_id = txn_id_out % MAX_OL_CNT;
+			auto s_i_id = neworder_query[query_id].no_i_id[inside_id] - 1;
+			auto s_w_id = neworder_query[query_id].no_s_w_id[inside_id] - 1;
+			auto w_id = neworder_query[query_id].no_w_id - 1;
+			tbl_stock[thID].S_QUANTITY -= neworder_query[query_id].no_qty[inside_id];
+			tbl_stock[thID].S_YTD += tbl_item[s_i_id].I_PRICE * neworder_query[query_id].no_qty[inside_id];
+			tbl_stock[thID].S_ORDER_CNT += 1;
+			tbl_stock[thID].S_REMOTE_CNT += s_w_id == w_id ? 0 : 1;
+			++cnt;
+		}
+	}
 }
-
 
 __global__ void exec_payment_kernel(
 	int neworder_cnt, int payment_cnt,
@@ -1283,7 +1439,6 @@ __global__ void exec_payment_kernel(
 		auto w_id = payment_query[warpID].p_w_id - 1;
 		auto idx = w_id;
 		bool done = false;
-		int spin = 0;
 		while (!done) {
 			volatile auto current_lock = tbl_warehouse_auxiliary->lock[idx];
 			if (current_lock == txn_id) {
@@ -1304,14 +1459,9 @@ __global__ void exec_payment_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > GACCO_FALLBACK) {
-				// 记录错误、标记 abort、或者直接 break
-				break;
-			}
 		}
 
 		done = false;
-		spin = 0;
 		auto d_id = payment_query[warpID].p_d_id - 1;
 		idx = w_id * DIST_PER_WH + d_id;
 		while (!done) {
@@ -1333,14 +1483,9 @@ __global__ void exec_payment_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > GACCO_FALLBACK) {
-				// 记录错误、标记 abort、或者直接 break
-				break;
-			}
 		}
 
 		done = false;
-		spin = 0;
 		uint32_t c_id = 0;
 		if (!payment_query[warpID].p_by_last_name) {
 			c_id = payment_query[warpID].p_c_id - 1;
@@ -1371,10 +1516,6 @@ __global__ void exec_payment_kernel(
 				// C. 标记完成，退出当前循环
 				done = true;
 			}
-			if (++spin > GACCO_FALLBACK) {
-				// 记录错误、标记 abort、或者直接 break
-				break;
-			}
 		}
 	}
 }
@@ -1387,8 +1528,19 @@ __global__ void exec_payment_warehouse_kernel(
 	GACCO_payment_result *payment_result,
 	GACCO_Txn_Aux *txn_aux,
 	WAREHOUSE_Table *tbl_warehouse,
+	size_t tbl_warehouse_size,
 	GACCO_Access_Table *tbl_warehouse_record,
 	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < tbl_warehouse_size) {
+		auto cnt = 0;
+		while (cnt < tbl_warehouse_auxiliary->hist[thID]) {
+			auto cur = atomicAdd(&tbl_warehouse_auxiliary->offset[thID], 1);
+			auto txn_id_out = tbl_warehouse_record->txn_ids[cur];
+			tbl_warehouse[thID].W_YTD += payment_query[txn_id_out].p_h_amount;
+			++cnt;
+		}
+	}
 }
 
 __global__ void exec_payment_district_kernel(
@@ -1399,8 +1551,19 @@ __global__ void exec_payment_district_kernel(
 	GACCO_payment_result *payment_result,
 	GACCO_Txn_Aux *txn_aux,
 	DISTRICT_Table *tbl_district,
+	size_t tbl_district_size,
 	GACCO_Access_Table *tbl_district_record,
 	GACCO_Auxiliary_Table *tbl_district_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < tbl_district_size) {
+		auto cnt = 0;
+		while (cnt < tbl_district_auxiliary->hist[thID]) {
+			auto cur = atomicAdd(&tbl_district_auxiliary->offset[thID], 1);
+			auto txn_id_out = tbl_district_record->txn_ids[cur];
+			tbl_district[thID].D_YTD += payment_query[txn_id_out].p_h_amount;
+			++cnt;
+		}
+	}
 }
 
 __global__ void exec_payment_customer_kernel(
@@ -1411,8 +1574,21 @@ __global__ void exec_payment_customer_kernel(
 	GACCO_payment_result *payment_result,
 	GACCO_Txn_Aux *txn_aux,
 	CUSTOMER_Table *tbl_customer,
+	size_t tbl_customer_size,
 	GACCO_Access_Table *tbl_customer_record,
 	GACCO_Auxiliary_Table *tbl_customer_auxiliary) {
+	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
+	if (thID < tbl_customer_size) {
+		auto cnt = 0;
+		while (cnt < tbl_customer_auxiliary->hist[thID]) {
+			auto cur = atomicAdd(&tbl_customer_auxiliary->offset[thID], 1);
+			auto txn_id_out = tbl_customer_record->txn_ids[cur];
+			tbl_customer[thID].C_BALANCE -= payment_query[txn_id_out].p_h_amount;
+			tbl_customer[thID].C_YTD_PAYMENT += payment_query[txn_id_out].p_h_amount;
+			tbl_customer[thID].C_PAYMENT_CNT += 1;
+			++cnt;
+		}
+	}
 }
 
 __global__ void prepare_ycsb_kernel(
@@ -1424,57 +1600,24 @@ __global__ void prepare_ycsb_kernel(
 	GACCO_Access_Table *tbl_ycsb_record,
 	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	if (thID < batch_size) {
-		// 1. 初始化协作组，用于高效计算全局偏移量
-		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+	if (thID < batch_size * YCSB_REQ_PER_TXN) {
+		auto id = thID / YCSB_REQ_PER_TXN;
+		auto inside_idx = thID % YCSB_REQ_PER_TXN;
+		if (id < batch_size && inside_idx < YCSB_REQ_PER_TXN) {
+			cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+			uint32_t offset = 0;
 
-		uint32_t offset = 0;
+			if (active.thread_rank() == 0) {
+				offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads());
+			}
+			offset = active.shfl(offset, 0) + active.thread_rank();
 
-		// 2. 计算当前 warp/组 的起始偏移量
-		// 只需要由 rank 0 的线程执行一次原子加，然后广播给组内其他线程
-		if (active.thread_rank() == 0) {
-			offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads() * YCSB_REQ_PER_TXN);
-		}
-		// 广播基准偏移量，并加上当前线程的局部偏移
-		offset = active.shfl(offset, 0) + active.thread_rank() * YCSB_REQ_PER_TXN;
+			auto key = ycsb_query[id].requests[inside_idx].key;
 
-		auto txn_id = ycsb_query[thID].txn_id;
+			tbl_ycsb_record->object_ids[offset] = key;
+			tbl_ycsb_record->txn_ids[offset] = thID;
 
-		// 3. 遍历事务中的每个请求，填充访问表和辅助表
-#pragma unroll
-		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
-			auto key = ycsb_query[thID].requests[i].key;
-
-			// 填充 Access Table (用于后续排序和依赖检查)
-			tbl_ycsb_record->object_ids[offset + i] = key;
-			tbl_ycsb_record->txn_ids[offset + i] = txn_id;
-
-			// 更新直方图 (Histogram)，统计每个 Key 被访问的次数
-			// 这是 GACCO 算法构建依赖链的关键步骤
 			atomicAdd(&tbl_ycsb_auxiliary->hist[key], 1);
-		}
-	}
-}
-
-__global__ void init_ycsb_lock(
-	uint32_t batch_size,
-	YCSB_query *ycsb_query,
-	GACCO_ycsb_result *ycsb_result,
-	GACCO_Txn_Aux *txn_aux,
-	GACCO_Access_Table *tbl_ycsb_record,
-	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary,
-	uint32_t tbl_ycsb_size) {
-	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	// 遍历所有数据项 (Key)，初始化锁
-	if (thID < tbl_ycsb_size) {
-		if (tbl_ycsb_auxiliary->hist[thID] > 0) {
-			// offset 数组已通过 ExclusiveScan 计算完毕，指向该 Key 在 Access Table 中的起始位置
-			auto offset = tbl_ycsb_auxiliary->offset[thID];
-			// 将锁的所有者初始化为第一个访问该 Key 的事务 ID
-			tbl_ycsb_auxiliary->lock[thID] = tbl_ycsb_record->txn_ids[offset];
-		} else {
-			// 如果未被访问，将锁设置为无效值 (例如 0xFFFFFFFF)
-			tbl_ycsb_auxiliary->lock[thID] = 0xFFFFFFFF;
 		}
 	}
 }
@@ -1485,44 +1628,19 @@ __global__ void exec_ycsb_kernel(
 	GACCO_ycsb_result *ycsb_result,
 	GACCO_Txn_Aux *txn_aux,
 	YCSB_Table *tbl_ycsb,
+	size_t tbl_ycsb_size,
 	GACCO_Access_Table *tbl_ycsb_record,
 	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
-	// [修改] 直接计算全局线程 ID，每个线程处理一个事务
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	auto laneID = threadIdx.x & 31;
-	auto warpID = thID >> 5;
-	if (warpID < batch_size && laneID == 0) {
-		auto txn_id = ycsb_query[warpID].txn_id;
 
-#pragma unroll
-		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
-			auto key = ycsb_query[warpID].requests[i].key;
-			auto op = ycsb_query[warpID].requests[i].op;
-
-			bool done = false;
-			// 自旋等待锁
-			while (!done) {
-				volatile uint32_t current_lock = tbl_ycsb_auxiliary->lock[key];
-				// 检查当前锁是否属于本事务
-				if (current_lock == txn_id) {
-					// 1. 进入临界区，增加 Offset
-					auto cur = atomicAdd(&tbl_ycsb_auxiliary->offset[key], 1);
-
-					// // 2. 执行实际的读写操作 (模拟)
-					if (op == YCSB_OP::UPDATE) {
-						tbl_ycsb[key].txn_id = txn_id;
-					}
-
-					auto next_offset = cur + 1;
-					uint32_t next_owner = 0xFFFFFFFF;
-					if (next_offset < tbl_ycsb_record->num_accesses &&
-					    tbl_ycsb_record->object_ids[next_offset] == key) {
-						next_owner = tbl_ycsb_record->txn_ids[next_offset];
-					}
-					atomicExch(&tbl_ycsb_auxiliary->lock[key], next_owner);
-					done = true;
-				}
-			}
+	if (thID < tbl_ycsb_size) {
+		auto cnt = 0;
+		while (cnt < tbl_ycsb_auxiliary->hist[thID]) {
+			auto cur = atomicAdd(&tbl_ycsb_auxiliary->offset[thID], 1);
+			auto txn_id_out = tbl_ycsb_record->txn_ids[cur];
+			auto query_id = txn_id_out / YCSB_REQ_PER_TXN;
+			tbl_ycsb[thID].txn_id = ycsb_query[query_id].txn_id;
+			++cnt;
 		}
 	}
 }
