@@ -26,15 +26,15 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
 	config.selected_cc = GACCO;
-	config.scale_factor = 8;
+	config.scale_factor = 1;
 	config.num_threads = 8;
 	config.duration_seconds = 10;
-	config.benchmark = TPCC;
+	config.benchmark = YCSB;
 	config.use_gpu = true;
-	config.batch_size = 512;
+	config.batch_size = 65536;
 	config.txn_rate = 0.5;
-	config.txn_dist = 0.5;
-	config.read_ratio = 0.5;
+	config.txn_dist = 0.9;
+	config.read_ratio = 0.1;
 	config.gpu_device_cnt = 1;
 	config.gpu_device_id[0] = 0;
 	// 2. 解析命令行参数
