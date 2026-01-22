@@ -30,11 +30,11 @@ readonly COLOR_TIME="\033[36m"    # Cyan (用于时间显示)
 # === 核心测试参数 ===
 readonly DURATION=10
 # [修改] 将预估开销改为 2秒 (1秒系统开销 + 1秒 sleep) 以保证初始 ETA 准确
-readonly OVERHEAD=2
+readonly OVERHEAD=5
 
-readonly THREAD_LIST=(1 4 8 16 32) # 1 4 8 16 32
+readonly THREAD_LIST=(1 4 8 16) # 1 4 8 16 32
 readonly CPU_CC_IDS=()  # 0 3 5
-readonly GPU_CC_IDS=(8) # 7 8 9 11
+readonly GPU_CC_IDS=(7 8 9 11) # 7 8 9 11
 
 # === 进度统计变量 ===
 TOTAL_TESTS=0

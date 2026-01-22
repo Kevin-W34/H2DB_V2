@@ -13,7 +13,7 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 
-// #define ENABLE_SSSR 1
+#define ENABLE_SSSR 1
 
 // #define EVENT_STATISTICS 1
 

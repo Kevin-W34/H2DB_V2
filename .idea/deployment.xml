@@ -28,7 +28,7 @@
           </excludedPaths>
         </serverdata>
       </paths>
-      <paths name="2080Ti docker (539b444b-c901-417c-9c0d-53d028c2e4be)">
+      <paths name="RRO 6000 (7b090710-cd92-40b7-a599-d16ebe5b12fd)">
         <serverdata>
           <mappings>
             <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" />
