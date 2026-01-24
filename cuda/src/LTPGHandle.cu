@@ -1366,8 +1366,6 @@ __global__ void ltpg_execute_ycsb_kernel(
 		auto key = ycsb_queries[thID].requests[i].key;
 		auto type = ycsb_queries[thID].requests[i].op;
 
-		if (key < LTPG_POPULAR_RANGE)continue;
-
 		int idx = key;
 
 		if (type == YCSB_OP::READ) {

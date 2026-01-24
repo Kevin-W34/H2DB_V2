@@ -1600,7 +1600,23 @@ __global__ void prepare_ycsb_kernel(
 	GACCO_Access_Table *tbl_ycsb_record,
 	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	if (thID < batch_size * YCSB_REQ_PER_TXN) {
+	if (thID < batch_size) {
+		// for (auto i = 0; i < YCSB_REQ_PER_TXN; ++i) {
+		// 	auto id = thID;
+		// 	auto inside_idx = i;
+		// 	if (id < batch_size && inside_idx < YCSB_REQ_PER_TXN) {
+		// 		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+		// 		uint32_t offset = 0;
+		// 		if (active.thread_rank() == 0) {
+		// 			offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads());
+		// 		}
+		// 		offset = active.shfl(offset, 0) + active.thread_rank();
+		// 		auto key = ycsb_query[id].requests[inside_idx].key;
+		// 		tbl_ycsb_record->object_ids[offset] = key;
+		// 		tbl_ycsb_record->txn_ids[offset] = thID;
+		// 		atomicAdd(&tbl_ycsb_auxiliary->hist[key], 1);
+		// 	}
+		// }
 		auto id = thID / YCSB_REQ_PER_TXN;
 		auto inside_idx = thID % YCSB_REQ_PER_TXN;
 		if (id < batch_size && inside_idx < YCSB_REQ_PER_TXN) {
