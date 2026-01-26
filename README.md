@@ -1,5 +1,4 @@
 ---
-
 # H2DB
 
 **H2DB** 是一个支持异构计算（CPU + GPU）的高性能数据库原型系统，专注于研究不同的并发控制（Concurrency Control, CC）协议在混合负载下的表现
@@ -25,7 +24,7 @@
 
 在运行本项目之前，请确保您的系统满足以下要求：
 
-* **操作系统**: Linux (推荐 Ubuntu/Debian)
+* **操作系统**: Linux (推荐 Ubuntu)
 * **编译器**: GCC/G++ (支持 C++17)
 * **构建工具**: CMake >= 3.22
 * **依赖库**: Intel TBB (Threading Building Blocks)
@@ -35,7 +34,7 @@
 
 ### 1. 环境准备
 
-项目提供了一个自动化的依赖安装脚本，适用于 Ubuntu/Debian 系统。
+项目提供了一个自动化的依赖安装脚本，适用于 Ubuntu 系统。
 
 ```bash
 chmod +x install_deps.sh
@@ -77,15 +76,12 @@ chmod +x cc.sh
 
 ### 3. 运行基准测试
 
-#### 方式 A：使用自动化测试脚本 (推荐)
+#### 方式 A：使用自动化测试脚本
 
 `run_benchmark.sh` 是一个功能强大的自动化测试套件，支持批量运行 TPC-C 和 YCSB 测试，并自动保存结果。
 
 ```bash
 chmod +x run_benchmark.sh
-
-# 运行所有基准测试 (TPC-C 和 YCSB)
-./run_benchmark.sh
 
 # 仅运行 TPC-C
 ./run_benchmark.sh --tpcc
