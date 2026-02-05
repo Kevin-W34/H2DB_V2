@@ -530,19 +530,18 @@ void GACCOHandle::run(void *gpu_db_handle) {
 		}
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
-		prepare_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256, 256, 0, exec_stream_>>>(
+		prepare_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256, 256, 0, ycsb_stream_>>>(
 			batch_size_, ycsb_query_d_, ycsb_results_d_,
 			txn_aux_d_, ycsb_db->get_ycsb(),
 			tbl_ycsb_access_table_d_, tbl_ycsb_auxiliary_table_d_);
-		CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 		prepare_ycsb_auxiliary();
-		exec_ycsb_kernel<<<(tbl_ycsb_size_ + 255) / 256, 256, 0, exec_stream_>>>(
+		exec_ycsb_kernel<<<(tbl_ycsb_size_ + 255) / 256, 256, 0, ycsb_stream_>>>(
 			batch_size_, ycsb_query_d_, ycsb_results_d_,
 			txn_aux_d_, ycsb_db->get_ycsb(),
 			tbl_ycsb_size_,
 			tbl_ycsb_access_table_d_,
 			tbl_ycsb_auxiliary_table_d_);
-		CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	} else {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
@@ -857,7 +856,6 @@ void GACCOHandle::prepare_ycsb_auxiliary() {
 		ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
 		tbl_ycsb_auxiliary_table_h_->hist, tbl_ycsb_auxiliary_table_h_->offset,
 		cub::Sum(), 0, tbl_ycsb_size_, ycsb_stream_);
-	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 }
 
 
@@ -1604,18 +1602,16 @@ __global__ void prepare_ycsb_kernel(
 		// for (auto i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 		// 	auto id = thID;
 		// 	auto inside_idx = i;
-		// 	if (id < batch_size && inside_idx < YCSB_REQ_PER_TXN) {
-		// 		cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
-		// 		uint32_t offset = 0;
-		// 		if (active.thread_rank() == 0) {
-		// 			offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads());
-		// 		}
-		// 		offset = active.shfl(offset, 0) + active.thread_rank();
-		// 		auto key = ycsb_query[id].requests[inside_idx].key;
-		// 		tbl_ycsb_record->object_ids[offset] = key;
-		// 		tbl_ycsb_record->txn_ids[offset] = thID;
-		// 		atomicAdd(&tbl_ycsb_auxiliary->hist[key], 1);
+		// 	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
+		// 	uint32_t offset = 0;
+		// 	if (active.thread_rank() == 0) {
+		// 		offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads());
 		// 	}
+		// 	offset = active.shfl(offset, 0) + active.thread_rank();
+		// 	auto key = ycsb_query[id].requests[inside_idx].key;
+		// 	tbl_ycsb_record->object_ids[offset] = key;
+		// 	tbl_ycsb_record->txn_ids[offset] = thID;
+		// 	atomicAdd(&tbl_ycsb_auxiliary->hist[key], 1);
 		// }
 		auto id = thID / YCSB_REQ_PER_TXN;
 		auto inside_idx = thID % YCSB_REQ_PER_TXN;
@@ -1651,7 +1647,7 @@ __global__ void exec_ycsb_kernel(
 			auto cur = atomicAdd(&tbl_ycsb_auxiliary->offset[thID], 1);
 			auto txn_id_out = tbl_ycsb_record->txn_ids[cur];
 			auto query_id = txn_id_out / YCSB_REQ_PER_TXN;
-			tbl_ycsb[thID].txn_id = ycsb_query[query_id].txn_id;
+			atomicExch(&tbl_ycsb[thID].txn_id, ycsb_query[query_id].txn_id);
 			++cnt;
 		}
 	}
