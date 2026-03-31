@@ -13,7 +13,7 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 
-#define ENABLE_SSSR 1
+#define ENABLE_CPU 1
 
 #define ENABLE_OVERLAP 1
 

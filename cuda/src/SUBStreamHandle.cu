@@ -50,7 +50,7 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaStreamCreate(&district_stream_));
 		CUDA_CHECK(cudaStreamCreate(&customer_stream_));
 		CUDA_CHECK(cudaStreamCreate(&stock_stream_));
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		CUDA_CHECK(cudaMalloc(&warehouse_update_keys_d_, batch_size_ * sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&warehouse_update_keys_d_sorted_, batch_size_ * sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&warehouse_update_keys_d_uni_, batch_size_ * sizeof(uint32_t)));
@@ -111,7 +111,7 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMalloc(&stock_offsets_d_,
 			neworder_size_*16*sizeof(uint32_t)));
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		cub::DeviceRadixSort::SortPairs(
 			warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 			warehouse_update_keys_d_, warehouse_update_keys_d_sorted_,
@@ -139,7 +139,7 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMalloc(&stock_sort_temp_storage_, stock_sort_temp_storage_bytes_));
 
 		cub::ConstantInputIterator<uint32_t> constant_one(1);
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		cub::DeviceReduce::ReduceByKey(
 			warehouse_reduce_temp_storage_, warehouse_reduce_temp_storage_bytes_,
 			warehouse_update_keys_d_sorted_, warehouse_update_keys_d_uni_,
@@ -170,7 +170,7 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 			cub::Sum(), neworder_size_ * 16, stock_stream_);
 		CUDA_CHECK(cudaMalloc(&stock_reduce_temp_storage_, stock_reduce_temp_storage_bytes_));
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		cub::DeviceScan::ExclusiveSum(
 			warehouse_scan_temp_storage_, warehouse_scan_temp_storage_bytes_,
 			warehouse_counts_d_, warehouse_offsets_d_,
@@ -209,10 +209,10 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaEventCreate(&stop_exec_stock));
 #endif
 	} else if (config_.benchmark == YCSB) {
-#ifdef ENABLE_SSSR
+#ifdef ENABLE_CPU
 		std::cout << "  [SUBStreamHandle] enable sssr" << std::endl;
 #endif
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		std::cout << "  [SUBStreamHandle] disable sssr" << std::endl;
 #endif
 		CUDA_CHECK(cudaMallocHost(&ycsb_query_filter_h_,batch_size_*sizeof(YCSB_query)));
@@ -303,7 +303,7 @@ SUBStreamHandle::~SUBStreamHandle() {
 		CUDA_CHECK(cudaStreamDestroy(customer_stream_));
 		CUDA_CHECK(cudaStreamDestroy(stock_stream_));
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		CUDA_CHECK(cudaFree(warehouse_update_keys_d_));
 		CUDA_CHECK(cudaFree(warehouse_update_keys_d_sorted_));
 		CUDA_CHECK(cudaFree(warehouse_update_keys_d_uni_));
@@ -345,21 +345,21 @@ SUBStreamHandle::~SUBStreamHandle() {
 		CUDA_CHECK(cudaFree(stock_counts_d_));
 		CUDA_CHECK(cudaFree(stock_offsets_d_));
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		CUDA_CHECK(cudaFree(warehouse_sort_temp_storage_));
 		CUDA_CHECK(cudaFree(district_sort_temp_storage_));
 #endif
 		CUDA_CHECK(cudaFree(customer_sort_temp_storage_));
 		CUDA_CHECK(cudaFree(stock_sort_temp_storage_));
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		CUDA_CHECK(cudaFree(warehouse_reduce_temp_storage_));
 		CUDA_CHECK(cudaFree(district_reduce_temp_storage_));
 #endif
 		CUDA_CHECK(cudaFree(customer_reduce_temp_storage_));
 		CUDA_CHECK(cudaFree(stock_reduce_temp_storage_));
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		CUDA_CHECK(cudaFree(warehouse_scan_temp_storage_));
 		CUDA_CHECK(cudaFree(district_scan_temp_storage_));
 #endif
@@ -443,7 +443,7 @@ void SUBStreamHandle::import_ycsb(void *export_queries) {
 	CUDA_CHECK(cudaMemcpyAsync(ycsb_query_d_, export_queries,
 		batch_size_ * sizeof(YCSB_query), cudaMemcpyHostToDevice,ycsb_stream_));
 
-#ifdef ENABLE_SSSR
+#ifdef ENABLE_CPU
 	detect_ycsb();
 #endif
 
@@ -602,7 +602,7 @@ void SUBStreamHandle::clear_auxiliary_struct() {
 		CUDA_CHECK(cudaMemsetAsync(payment_query_d_,0,
 			payment_size_*sizeof(TPCC_Payment_query),copy_stream_));
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 		CUDA_CHECK(cudaMemsetAsync(warehouse_counts_d_, 0,
 			batch_size_ * sizeof(uint32_t), copy_stream_));
 		CUDA_CHECK(cudaMemsetAsync(warehouse_offsets_d_, 0,
@@ -648,7 +648,7 @@ void SUBStreamHandle::clear_auxiliary_struct() {
 }
 
 void SUBStreamHandle::prepare_tpcc_kernel() {
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 	cub::DeviceRadixSort::SortPairs(
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
 		warehouse_update_keys_d_, warehouse_update_keys_d_sorted_,
@@ -682,7 +682,7 @@ void SUBStreamHandle::prepare_tpcc_kernel() {
 	}
 
 	cub::ConstantInputIterator<uint32_t> constant_one(1);
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 	cub::DeviceReduce::ReduceByKey(
 		warehouse_reduce_temp_storage_, warehouse_reduce_temp_storage_bytes_,
 		warehouse_update_keys_d_sorted_, warehouse_update_keys_d_uni_,
@@ -711,7 +711,7 @@ void SUBStreamHandle::prepare_tpcc_kernel() {
 			cub::Sum(), neworder_size_ * 16, stock_stream_);
 	}
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 	cub::DeviceScan::ExclusiveSum(
 		warehouse_scan_temp_storage_, warehouse_scan_temp_storage_bytes_,
 		warehouse_counts_d_, warehouse_offsets_d_,
@@ -740,7 +740,7 @@ void SUBStreamHandle::prepare_tpcc_kernel() {
 }
 
 void SUBStreamHandle::prepare_ycsb_kernel() {
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 	cub::DeviceRadixSort::SortPairs(
 		ycsb_sort_temp_storage_, ycsb_sort_temp_storage_bytes_,
 		ycsb_update_keys_d_, ycsb_update_keys_d_sorted_,
@@ -758,7 +758,7 @@ void SUBStreamHandle::prepare_ycsb_kernel() {
 		ycsb_unique_keys_counts_out_d_, ycsb_offsets_d_,
 		batch_size_ * YCSB_REQ_PER_TXN, ycsb_stream_);
 #endif
-#ifdef ENABLE_SSSR
+#ifdef ENABLE_CPU
 	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_out_h_, ycsb_unique_keys_out_d_,
 		ycsb_num_unique_out_h_[0] * sizeof(uint32_t), cudaMemcpyDeviceToHost, copy_stream_));
@@ -777,7 +777,7 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 	auto start = std::chrono::high_resolution_clock::now();
 #endif
 
-#ifdef ENABLE_SSSR
+#ifdef ENABLE_CPU
 	auto i = 0, j = 0;
 	auto tbl_warehouse = tpcc_db->get_warehouse_cpu();
 	auto tbl_district = tpcc_db->get_district_cpu();
@@ -824,7 +824,7 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 }
 
 void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db) {
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 	flatten_warehouse_updates_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 		neworder_size_, payment_size_,
 		neworder_query_d_, payment_query_d_,
@@ -870,7 +870,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db) {
 
 	prepare_tpcc_kernel();
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 	SUBStream_execute_warehouse_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 		warehouse_num_runs_d_out_, warehouse_update_keys_d_uni_,
 		warehouse_counts_d_, warehouse_offsets_d_,
@@ -928,7 +928,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db) {
 	current_profile.t_cpu_active_end = std::chrono::high_resolution_clock::now();
 #endif
 
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 	CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(district_stream_));
 #endif
@@ -995,7 +995,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db) {
 }
 
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
-#ifdef ENABLE_SSSR
+#ifdef ENABLE_CPU
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 	auto offset = 0;
 	for (auto i = 0; i < ycsb_num_unique_out_h_[0]; ++i) {
@@ -1015,7 +1015,7 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
 }
 
 void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db) {
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 	flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
 		batch_size_ * YCSB_REQ_PER_TXN,
 		ycsb_query_d_,
