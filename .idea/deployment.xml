@@ -28,13 +28,6 @@
           </excludedPaths>
         </serverdata>
       </paths>
-      <paths name="A6000 (28bc18b9-ec1b-4c0e-b68d-527d1cf45b88)">
-        <serverdata>
-          <mappings>
-            <mapping local="$PROJECT_DIR$" web="/" />
-          </mappings>
-        </serverdata>
-      </paths>
       <paths name="P100 (0b8f5854-017a-406b-823e-3d3eb0a885bb)">
         <serverdata>
           <mappings>
