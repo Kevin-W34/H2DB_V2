@@ -25,13 +25,13 @@ void print_help() {
 WorkloadConfig parse_config(int argc, char **argv) {
 	// 1. 设置默认配置
 	WorkloadConfig config{};
-	config.selected_cc = GACCO;
-	config.scale_factor = 1;
-	config.num_threads = 32;
+	config.selected_cc = SUBSTREAM;
+	config.scale_factor = 8;
+	config.num_threads = 8;
 	config.duration_seconds = 10;
-	config.benchmark = YCSB;
+	config.benchmark = TPCC;
 	config.use_gpu = true;
-	config.batch_size = 65536;
+	config.batch_size = 1024;
 	config.txn_rate = 0.5;
 	config.txn_dist = 0.9;
 	config.read_ratio = 0.1;

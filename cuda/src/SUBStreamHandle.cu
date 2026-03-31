@@ -6,6 +6,7 @@
 
 #include "common_gpu.cuh"
 #include "cooperative_groups.h"
+#include "gpu_interface.cuh"
 #include "cooperative_groups/scan.h"
 
 SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
@@ -441,6 +442,7 @@ void SUBStreamHandle::import_ycsb(void *export_queries) {
 	ycsb_query_h_ = static_cast<YCSB_query *>(export_queries);
 	CUDA_CHECK(cudaMemcpyAsync(ycsb_query_d_, export_queries,
 		batch_size_ * sizeof(YCSB_query), cudaMemcpyHostToDevice,ycsb_stream_));
+
 #ifdef ENABLE_SSSR
 	detect_ycsb();
 #endif
@@ -562,180 +564,11 @@ void SUBStreamHandle::run(void *gpu_db_handle) {
 	if (config_.benchmark == TPCC) {
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
-#ifndef ENABLE_SSSR
-		flatten_warehouse_updates_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
-			neworder_size_, payment_size_,
-			neworder_query_d_, payment_query_d_,
-			neworder_results_d_, payment_results_d_,
-			txn_aux_d_, warehouse_update_keys_d_,
-			warehouse_update_results_d_);
-		flatten_district_updates_kernel<<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
-			neworder_size_, payment_size_,
-			neworder_query_d_, payment_query_d_,
-			neworder_results_d_, payment_results_d_,
-			txn_aux_d_, district_update_keys_d_,
-			district_update_results_d_);
-#endif
-
-#ifdef EVENT_STATISTICS
-		current_profile.t_flatten_cust_start = std::chrono::high_resolution_clock::now();
-		CUDA_CHECK(cudaEventRecord(start_flatten_cust, customer_stream_));
-#endif
-		flatten_customer_updates_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
-			neworder_size_, payment_size_,
-			neworder_query_d_, payment_query_d_,
-			neworder_results_d_, payment_results_d_,
-			txn_aux_d_, customer_update_keys_d_,
-			customer_update_results_d_, tpcc_db->get_customer_clast_index());
-#ifdef EVENT_STATISTICS
-		CUDA_CHECK(cudaEventRecord(stop_flatten_cust, customer_stream_));
-#endif
-		if (neworder_size_ > 0) {
-#ifdef EVENT_STATISTICS
-			current_profile.t_flatten_stock_start = std::chrono::high_resolution_clock::now();
-			CUDA_CHECK(cudaEventRecord(start_flatten_stock, stock_stream_));
-#endif
-			flatten_stock_updates_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
-				neworder_size_, payment_size_,
-				neworder_query_d_, payment_query_d_,
-				neworder_results_d_, payment_results_d_,
-				txn_aux_d_, stock_update_keys_d_,
-				stock_update_results_d_, tpcc_db->get_item());
-#ifdef EVENT_STATISTICS
-			CUDA_CHECK(cudaEventRecord(stop_flatten_stock, stock_stream_));
-#endif
-		}
-
-		prepare_tpcc_kernel();
-
-#ifndef ENABLE_SSSR
-		SUBStream_execute_warehouse_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
-			warehouse_num_runs_d_out_, warehouse_update_keys_d_uni_,
-			warehouse_counts_d_, warehouse_offsets_d_,
-			warehouse_update_results_d_sorted_, tpcc_db->get_warehouse());
-		SUBStream_execute_district_kernel<<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
-			district_num_runs_d_out_, district_update_keys_d_uni_,
-			district_counts_d_, district_offsets_d_,
-			district_update_results_d_sorted_, tpcc_db->get_district());
-#endif
-
-#ifdef EVENT_STATISTICS
-		current_profile.t_exec_cust_start = std::chrono::high_resolution_clock::now();
-		CUDA_CHECK(cudaEventRecord(start_exec_cust, customer_stream_));
-#endif
-		SUBStream_execute_customer_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
-			customer_num_runs_d_out_, customer_update_keys_d_uni_,
-			customer_counts_d_, customer_offsets_d_,
-			customer_update_results_d_sorted_, tpcc_db->get_customer());
-#ifdef EVENT_STATISTICS
-		CUDA_CHECK(cudaEventRecord(stop_exec_cust, customer_stream_));
-#endif
-		if (neworder_size_ > 0) {
-#ifdef EVENT_STATISTICS
-			current_profile.t_exec_stock_start = std::chrono::high_resolution_clock::now();
-			CUDA_CHECK(cudaEventRecord(start_exec_stock, stock_stream_));
-#endif
-			SUBStream_execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
-				stock_num_runs_d_out_, stock_update_keys_d_uni_,
-				stock_counts_d_, stock_offsets_d_,
-				stock_update_results_d_sorted_, tpcc_db->get_stock());
-#ifdef EVENT_STATISTICS
-			CUDA_CHECK(cudaEventRecord(stop_exec_stock, stock_stream_));
-#endif
-		}
-#ifdef EVENT_STATISTICS
-		current_profile.t_cpu_active_start = std::chrono::high_resolution_clock::now();
-#endif
-		tpcc_async_cpu_process(tpcc_db);
-#ifdef EVENT_STATISTICS
-		current_profile.t_cpu_active_end = std::chrono::high_resolution_clock::now();
-#endif
-
-#ifndef ENABLE_SSSR
-		CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
-		CUDA_CHECK(cudaStreamSynchronize(district_stream_));
-#endif
-		CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
-		CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
-#ifdef EVENT_STATISTICS
-		current_profile.t_sync_end = std::chrono::high_resolution_clock::now();
-
-		float temp_ms = 0.0f;
-
-		cudaEventElapsedTime(&temp_ms, start_flatten_cust, stop_flatten_cust);
-		time_flatten_cust.push_back(temp_ms * 1000.0);
-		current_profile.gpu_flatten_cust = temp_ms * 1000.0;
-
-		cudaEventElapsedTime(&temp_ms, start_prepare_cust, stop_prepare_cust);
-		time_prepare_cust.push_back(temp_ms * 1000.0);
-		current_profile.gpu_prepare_cust = temp_ms * 1000.0;
-
-		cudaEventElapsedTime(&temp_ms, start_exec_cust, stop_exec_cust);
-		time_exec_cust.push_back(temp_ms * 1000.0);
-		current_profile.gpu_exec_cust = temp_ms * 1000.0;
-
-		if (neworder_size_ > 0) {
-			cudaEventElapsedTime(&temp_ms, start_flatten_stock, stop_flatten_stock);
-			time_flatten_stock.push_back(temp_ms * 1000.0);
-			current_profile.gpu_flatten_stock = temp_ms * 1000.0;
-
-			cudaEventElapsedTime(&temp_ms, start_prepare_stock, stop_prepare_stock);
-			time_prepare_stock.push_back(temp_ms * 1000.0);
-			current_profile.gpu_prepare_stock = temp_ms * 1000.0;
-
-			cudaEventElapsedTime(&temp_ms, start_exec_stock, stop_exec_stock);
-			time_exec_stock.push_back(temp_ms * 1000.0);
-			current_profile.gpu_exec_stock = temp_ms * 1000.0;
-		}
-
-		current_profile.gpu_offset_start_flatten_cust = 0.0f;
-
-		// Cust Prepare 的开始时间
-		cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_prepare_cust);
-		current_profile.gpu_offset_start_prepare_cust = temp_ms * 1000.0;
-
-		// Cust Exec 的开始时间
-		cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_exec_cust);
-		current_profile.gpu_offset_start_exec_cust = temp_ms * 1000.0;
-
-		if (neworder_size_ > 0) {
-			// Stock Flatten 的开始时间 (可以看出两个流是否并行)
-			cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_flatten_stock);
-			current_profile.gpu_offset_start_flatten_stock = temp_ms * 1000.0;
-
-			// Stock Prepare 的开始时间
-			cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_prepare_stock);
-			current_profile.gpu_offset_start_prepare_stock = temp_ms * 1000.0;
-
-			// Stock Exec 的开始时间
-			cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_exec_stock);
-			current_profile.gpu_offset_start_exec_stock = temp_ms * 1000.0;
-		}
-
-		profile_history.push_back(current_profile);
-#endif
+		tpcc_async_gpu_process(tpcc_db);
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
-
-#ifndef ENABLE_SSSR
-		flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-			batch_size_ * YCSB_REQ_PER_TXN,
-			ycsb_query_d_,
-			ycsb_results_d_,
-			txn_aux_d_, ycsb_update_keys_d_,
-			ycsb_update_results_d_);
-#endif
-		prepare_ycsb_kernel();
-
-		SUBStream_execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-			ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
-			ycsb_unique_keys_counts_out_d_, ycsb_unique_keys_counts_out_filter_d_,
-			ycsb_offsets_d_,
-			ycsb_update_results_d_sorted_, ycsb_db->get_ycsb());
-
-		ycsb_async_cpu_process(ycsb_db);
-
-		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
+		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
+		ycsb_async_gpu_process(ycsb_db);
 	} else {
 	}
 	auto stop = std::chrono::high_resolution_clock::now();
@@ -928,14 +761,14 @@ void SUBStreamHandle::prepare_ycsb_kernel() {
 #ifdef ENABLE_SSSR
 	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_out_h_, ycsb_unique_keys_out_d_,
-	                           ycsb_num_unique_out_h_[0] * sizeof(uint32_t), cudaMemcpyDeviceToHost, copy_stream_));
+		ycsb_num_unique_out_h_[0] * sizeof(uint32_t), cudaMemcpyDeviceToHost, copy_stream_));
 	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_h_, ycsb_unique_keys_counts_out_d_,
-	                           ycsb_num_unique_out_h_[0] * sizeof(uint32_t), cudaMemcpyDeviceToHost, copy_stream_));
+		ycsb_num_unique_out_h_[0] * sizeof(uint32_t), cudaMemcpyDeviceToHost, copy_stream_));
 	CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_filter_h_, ycsb_unique_keys_counts_out_filter_d_,
-	                           ycsb_num_unique_out_h_[0] * sizeof(uint32_t), cudaMemcpyDeviceToHost, copy_stream_));
+		ycsb_num_unique_out_h_[0] * sizeof(uint32_t), cudaMemcpyDeviceToHost, copy_stream_));
 	CUDA_CHECK(cudaMemcpyAsync(ycsb_update_results_h_sorted_, ycsb_update_results_d_sorted_,
-	                           batch_size_ * YCSB_REQ_PER_TXN * sizeof(SUBStream_ycsb_update_tuple),
-	                           cudaMemcpyDeviceToHost, copy_stream_));
+		batch_size_ * YCSB_REQ_PER_TXN * sizeof(SUBStream_ycsb_update_tuple),
+		cudaMemcpyDeviceToHost, copy_stream_));
 #endif
 }
 
@@ -990,6 +823,177 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 #endif
 }
 
+void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db) {
+#ifndef ENABLE_SSSR
+	flatten_warehouse_updates_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+		neworder_size_, payment_size_,
+		neworder_query_d_, payment_query_d_,
+		neworder_results_d_, payment_results_d_,
+		txn_aux_d_, warehouse_update_keys_d_,
+		warehouse_update_results_d_);
+	flatten_district_updates_kernel<<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
+		neworder_size_, payment_size_,
+		neworder_query_d_, payment_query_d_,
+		neworder_results_d_, payment_results_d_,
+		txn_aux_d_, district_update_keys_d_,
+		district_update_results_d_);
+#endif
+
+#ifdef EVENT_STATISTICS
+	current_profile.t_flatten_cust_start = std::chrono::high_resolution_clock::now();
+	CUDA_CHECK(cudaEventRecord(start_flatten_cust, customer_stream_));
+#endif
+	flatten_customer_updates_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+		neworder_size_, payment_size_,
+		neworder_query_d_, payment_query_d_,
+		neworder_results_d_, payment_results_d_,
+		txn_aux_d_, customer_update_keys_d_,
+		customer_update_results_d_, tpcc_db->get_customer_clast_index());
+#ifdef EVENT_STATISTICS
+	CUDA_CHECK(cudaEventRecord(stop_flatten_cust, customer_stream_));
+#endif
+	if (neworder_size_ > 0) {
+#ifdef EVENT_STATISTICS
+		current_profile.t_flatten_stock_start = std::chrono::high_resolution_clock::now();
+		CUDA_CHECK(cudaEventRecord(start_flatten_stock, stock_stream_));
+#endif
+		flatten_stock_updates_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+			neworder_size_, payment_size_,
+			neworder_query_d_, payment_query_d_,
+			neworder_results_d_, payment_results_d_,
+			txn_aux_d_, stock_update_keys_d_,
+			stock_update_results_d_, tpcc_db->get_item());
+#ifdef EVENT_STATISTICS
+		CUDA_CHECK(cudaEventRecord(stop_flatten_stock, stock_stream_));
+#endif
+	}
+
+	prepare_tpcc_kernel();
+
+#ifndef ENABLE_SSSR
+	SUBStream_execute_warehouse_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+		warehouse_num_runs_d_out_, warehouse_update_keys_d_uni_,
+		warehouse_counts_d_, warehouse_offsets_d_,
+		warehouse_update_results_d_sorted_, tpcc_db->get_warehouse());
+	SUBStream_execute_district_kernel<<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
+		district_num_runs_d_out_, district_update_keys_d_uni_,
+		district_counts_d_, district_offsets_d_,
+		district_update_results_d_sorted_, tpcc_db->get_district());
+#endif
+
+#ifdef EVENT_STATISTICS
+	current_profile.t_exec_cust_start = std::chrono::high_resolution_clock::now();
+	CUDA_CHECK(cudaEventRecord(start_exec_cust, customer_stream_));
+#endif
+	SUBStream_execute_customer_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+		customer_num_runs_d_out_, customer_update_keys_d_uni_,
+		customer_counts_d_, customer_offsets_d_,
+		customer_update_results_d_sorted_, tpcc_db->get_customer());
+#ifdef EVENT_STATISTICS
+	CUDA_CHECK(cudaEventRecord(stop_exec_cust, customer_stream_));
+#endif
+	if (neworder_size_ > 0) {
+#ifdef EVENT_STATISTICS
+		current_profile.t_exec_stock_start = std::chrono::high_resolution_clock::now();
+		CUDA_CHECK(cudaEventRecord(start_exec_stock, stock_stream_));
+#endif
+
+		SUBStream_execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+			stock_num_runs_d_out_, stock_update_keys_d_uni_,
+			stock_counts_d_, stock_offsets_d_,
+			stock_update_results_d_sorted_, tpcc_db->get_stock());
+
+#ifdef EVENT_STATISTICS
+		CUDA_CHECK(cudaEventRecord(stop_exec_stock, stock_stream_));
+#endif
+	}
+
+#ifdef EVENT_STATISTICS
+	current_profile.t_cpu_active_start = std::chrono::high_resolution_clock::now();
+#endif
+
+
+#ifndef ENABLE_OVERLAP
+#ifndef ENABLE_SSSR
+	CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
+	CUDA_CHECK(cudaStreamSynchronize(district_stream_));
+#endif
+	CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
+	CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
+#endif
+
+	tpcc_async_cpu_process(tpcc_db);
+
+#ifdef EVENT_STATISTICS
+	current_profile.t_cpu_active_end = std::chrono::high_resolution_clock::now();
+#endif
+
+#ifndef ENABLE_SSSR
+	CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
+	CUDA_CHECK(cudaStreamSynchronize(district_stream_));
+#endif
+	CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
+	CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
+
+#ifdef EVENT_STATISTICS
+	current_profile.t_sync_end = std::chrono::high_resolution_clock::now();
+
+	float temp_ms = 0.0f;
+
+	cudaEventElapsedTime(&temp_ms, start_flatten_cust, stop_flatten_cust);
+	time_flatten_cust.push_back(temp_ms * 1000.0);
+	current_profile.gpu_flatten_cust = temp_ms * 1000.0;
+
+	cudaEventElapsedTime(&temp_ms, start_prepare_cust, stop_prepare_cust);
+	time_prepare_cust.push_back(temp_ms * 1000.0);
+	current_profile.gpu_prepare_cust = temp_ms * 1000.0;
+
+	cudaEventElapsedTime(&temp_ms, start_exec_cust, stop_exec_cust);
+	time_exec_cust.push_back(temp_ms * 1000.0);
+	current_profile.gpu_exec_cust = temp_ms * 1000.0;
+
+	if (neworder_size_ > 0) {
+		cudaEventElapsedTime(&temp_ms, start_flatten_stock, stop_flatten_stock);
+		time_flatten_stock.push_back(temp_ms * 1000.0);
+		current_profile.gpu_flatten_stock = temp_ms * 1000.0;
+
+		cudaEventElapsedTime(&temp_ms, start_prepare_stock, stop_prepare_stock);
+		time_prepare_stock.push_back(temp_ms * 1000.0);
+		current_profile.gpu_prepare_stock = temp_ms * 1000.0;
+
+		cudaEventElapsedTime(&temp_ms, start_exec_stock, stop_exec_stock);
+		time_exec_stock.push_back(temp_ms * 1000.0);
+		current_profile.gpu_exec_stock = temp_ms * 1000.0;
+	}
+
+	current_profile.gpu_offset_start_flatten_cust = 0.0f;
+
+	// Cust Prepare 的开始时间
+	cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_prepare_cust);
+	current_profile.gpu_offset_start_prepare_cust = temp_ms * 1000.0;
+
+	// Cust Exec 的开始时间
+	cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_exec_cust);
+	current_profile.gpu_offset_start_exec_cust = temp_ms * 1000.0;
+
+	if (neworder_size_ > 0) {
+		// Stock Flatten 的开始时间 (可以看出两个流是否并行)
+		cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_flatten_stock);
+		current_profile.gpu_offset_start_flatten_stock = temp_ms * 1000.0;
+
+		// Stock Prepare 的开始时间
+		cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_prepare_stock);
+		current_profile.gpu_offset_start_prepare_stock = temp_ms * 1000.0;
+
+		// Stock Exec 的开始时间
+		cudaEventElapsedTime(&temp_ms, start_flatten_cust, start_exec_stock);
+		current_profile.gpu_offset_start_exec_stock = temp_ms * 1000.0;
+	}
+
+	profile_history.push_back(current_profile);
+#endif
+}
+
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
 #ifdef ENABLE_SSSR
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
@@ -1008,6 +1012,32 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db) {
 		}
 	}
 #endif
+}
+
+void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db) {
+#ifndef ENABLE_SSSR
+	flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+		batch_size_ * YCSB_REQ_PER_TXN,
+		ycsb_query_d_,
+		ycsb_results_d_,
+		txn_aux_d_, ycsb_update_keys_d_,
+		ycsb_update_results_d_);
+#endif
+	prepare_ycsb_kernel();
+
+	SUBStream_execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
+		ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
+		ycsb_unique_keys_counts_out_d_, ycsb_unique_keys_counts_out_filter_d_,
+		ycsb_offsets_d_,
+		ycsb_update_results_d_sorted_, ycsb_db->get_ycsb());
+
+#ifndef ENABLE_OVERLAP
+	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
+#endif
+
+	ycsb_async_cpu_process(ycsb_db);
+
+	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 }
 
 void SUBStreamHandle::detect_ycsb() {

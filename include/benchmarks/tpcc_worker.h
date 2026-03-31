@@ -9,8 +9,6 @@
 #include "tpcc_random.h"
 #include "gpu_interface.h"
 
-// #define LATENCY_STATISTICS 1
-
 template<typename HeaderPolicy>
 class TPCCCpuWorker : public Worker {
 public:
@@ -632,14 +630,21 @@ protected:
 	}
 
 	void RunTxnOnGPU() {
+#ifdef ENABLE_PREFETCH
 		import_tpcc_queries(workload_->GetConfig(), neworder_queries_.data(),
 		                    TPCC_OP::NEWORDER, gpu_handle_);
 		import_tpcc_queries(workload_->GetConfig(), payment_queries_.data(),
 		                    TPCC_OP::PAYMENT, gpu_handle_);
+#endif
 		// 锁
 		{
 			std::lock_guard lock(glb_tpcc_running_mtx);
-
+#ifndef ENABLE_PREFETCH
+			import_tpcc_queries(workload_->GetConfig(), neworder_queries_.data(),
+								TPCC_OP::NEWORDER, gpu_handle_);
+			import_tpcc_queries(workload_->GetConfig(), payment_queries_.data(),
+								TPCC_OP::PAYMENT, gpu_handle_);
+#endif
 			run_gpu(workload_->GetConfig(), gpu_handle_,
 			        db_->get_gpu_db_handle());
 		}

@@ -12,6 +12,10 @@
 #include "worker_stats.h"
 #include "memory_pool.h"
 
+#define LATENCY_STATISTICS 1
+
+#define ENABLE_PREFETCH 1
+
 class CCManager;
 // 前置声明
 class Workload;

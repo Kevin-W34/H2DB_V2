@@ -8,26 +8,41 @@
             <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" />
           </mappings>
           <excludedPaths>
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-debug" />
             <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-release" />
             <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-debug" />
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-release" />
           </excludedPaths>
         </serverdata>
       </paths>
-      <paths name="2080Ti (4dcb55aa-c72c-4f1d-9479-75395897f865)">
+      <paths name="2080Ti (dc33069b-d712-40c4-a613-8c7b8f010576)">
         <serverdata>
           <mappings>
-            <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" web="/" />
+            <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" />
+          </mappings>
+          <excludedPaths>
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-debug" />
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-release" />
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-debug" />
+            <excludedPath local="true" path="$PROJECT_DIR$/cmake-build-release" />
+          </excludedPaths>
+        </serverdata>
+      </paths>
+      <paths name="A6000 (28bc18b9-ec1b-4c0e-b68d-527d1cf45b88)">
+        <serverdata>
+          <mappings>
+            <mapping local="$PROJECT_DIR$" web="/" />
+          </mappings>
+        </serverdata>
+      </paths>
+      <paths name="P100 (0b8f5854-017a-406b-823e-3d3eb0a885bb)">
+        <serverdata>
+          <mappings>
+            <mapping local="$PROJECT_DIR$" web="/" />
           </mappings>
         </serverdata>
       </paths>
       <paths name="a6000 (9b1c7bda-4d46-4a1e-bdf6-16fa9b5bf0e0)">
-        <serverdata>
-          <mappings>
-            <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" web="/" />
-          </mappings>
-        </serverdata>
-      </paths>
-      <paths name="p100 (d4d3aa69-3e12-45da-a619-6ef32eb3a48b)">
         <serverdata>
           <mappings>
             <mapping deploy="/H2DB_V2" local="$PROJECT_DIR$" web="/" />

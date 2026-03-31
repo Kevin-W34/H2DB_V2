@@ -34,6 +34,9 @@ public:
 				<< ", aborts: " << stats_.aborts << std::endl;
 		std::cout << "    avg gen time    : " << stats_.gen_time / total_txns << "ns" << std::endl;
 		std::cout << "    avg exec time   : " << stats_.exec_time / total_txns << "μs" << std::endl;
+#ifdef LATENCY_STATISTICS
+		stats_.print_latencies();
+#endif
 	}
 
 protected:
@@ -48,7 +51,9 @@ protected:
 
 			// 2. 生成随机事务类型
 			bool commit = false;
-
+#ifdef LATENCY_STATISTICS
+			auto start = std::chrono::high_resolution_clock::now();
+#endif
 			cc_manager_->begin();
 			GenerateQuery();
 			commit = RunQuery();
@@ -64,7 +69,14 @@ protected:
 			if (cc_manager_->should_reset_memory()) {
 				ResetMemoryPool();
 			}
+#ifdef LATENCY_STATISTICS
+			auto stop = std::chrono::high_resolution_clock::now();
+			stats_.latencies.push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
+#endif
 		}
+#ifdef LATENCY_STATISTICS
+		stats_.sort_latencies();
+#endif
 		stats_.commits = cc_manager_->get_commit();
 		stats_.aborts = cc_manager_->get_abort();
 	}
@@ -165,6 +177,9 @@ public:
 		std::cout << "    avg exec txn time   : " << stats_.exec_time / total_txns << "μs" << std::endl;
 		std::cout << "    avg gen batch time  : " << stats_.gen_time / 1'000 / batch_cnt_ << "μs" << std::endl;
 		std::cout << "    avg exec batch time : " << stats_.exec_time / batch_cnt_ << "μs" << std::endl;
+#ifdef LATENCY_STATISTICS
+		stats_.print_latencies();
+#endif
 	}
 
 protected:
@@ -196,6 +211,10 @@ protected:
 			stats_.gen_time += std::chrono::duration_cast<std::chrono::nanoseconds>(flag - start).count();
 			stats_.exec_time += std::chrono::duration_cast<std::chrono::microseconds>(stop - flag).count();
 
+#ifdef LATENCY_STATISTICS
+			stats_.batch_latencies.
+					push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
+#endif
 			stats_.commits += commit_cnt_;
 			stats_.aborts += abort_cnt_;
 
@@ -207,6 +226,9 @@ protected:
 			++batch_cnt_;
 			queries_.clear();
 		}
+#ifdef LATENCY_STATISTICS
+		stats_.sort_latencies();
+#endif
 	}
 
 	void GenerateQuery() {
@@ -240,12 +262,15 @@ protected:
 	}
 
 	void RunTxnOnGPU() {
+#ifdef ENABLE_PREFETCH
 		import_ycsb_queries(workload_->GetConfig(), queries_.data(), gpu_handle_);
-
+#endif
 		// 锁
 		{
 			std::lock_guard lock(glb_ycsb_running_mtx);
-
+#ifndef ENABLE_PREFETCH
+			import_ycsb_queries(workload_->GetConfig(), queries_.data(), gpu_handle_);
+#endif
 			run_gpu(workload_->GetConfig(), gpu_handle_,
 			        db_->get_gpu_db_handle());
 		}

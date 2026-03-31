@@ -15,6 +15,8 @@
 
 #define ENABLE_SSSR 1
 
+#define ENABLE_OVERLAP 1
+
 // #define EVENT_STATISTICS 1
 
 #define SUBSTREAM_POPULAR_KEY_MASK 0xffffffff
@@ -332,7 +334,11 @@ private:
 
 	void tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db);
 
+	void tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db);
+
 	void ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db);
+
+	void ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db);
 
 	uint32_t popular_ycsb_threshold{0};
 	cudaEvent_t mask_ycsb_popular_key_event;
