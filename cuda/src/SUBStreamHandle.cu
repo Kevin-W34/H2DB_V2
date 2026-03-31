@@ -914,7 +914,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db) {
 
 
 #ifndef ENABLE_OVERLAP
-#ifndef ENABLE_SSSR
+#ifndef ENABLE_CPU
 	CUDA_CHECK(cudaStreamSynchronize(warehouse_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(district_stream_));
 #endif
