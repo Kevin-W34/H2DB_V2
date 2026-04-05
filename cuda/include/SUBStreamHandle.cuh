@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iomanip>
+#include <iostream>
 #include <vector>
 
 #include "tpcc_config.h"
@@ -13,6 +15,8 @@
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
 #include "experiment_config.h"
+
+void PrintGpuMemoryUsage();
 
 struct alignas(16) SUBStream_Txn_Aux {
 	uint32_t *order_id;
@@ -339,6 +343,174 @@ private:
 	uint32_t *ycsb_unique_keys_counts_out_h_{nullptr};
 	uint32_t *ycsb_unique_keys_counts_out_filter_h_{nullptr};
 	uint32_t *ycsb_num_unique_out_h_{nullptr};
+
+	inline size_t estimate_common_gpu_bytes() const {
+		size_t bytes = 0;
+		bytes += tbl_district_size_ * sizeof(uint32_t); // order_id
+		bytes += tbl_district_size_ * sizeof(uint32_t); // neworder_id
+		bytes += tbl_district_size_ * sizeof(uint32_t); // history_id
+		bytes += tbl_district_size_ * sizeof(uint32_t); // orderline_id
+		bytes += batch_size_ * sizeof(uint32_t); // query_offset
+		bytes += sizeof(SUBStream_Txn_Aux); // txn_aux_d_
+		return bytes;
+	}
+
+	inline size_t estimate_tpcc_controller_gpu_bytes() const {
+		size_t bytes = 0;
+		bytes += neworder_size_ * sizeof(TPCC_Neworder_query);
+		bytes += payment_size_ * sizeof(TPCC_Payment_query);
+		bytes += neworder_size_ * sizeof(SUBStream_neworder_result);
+		bytes += payment_size_ * sizeof(SUBStream_payment_result);
+
+#ifndef ENABLE_CPU
+		bytes += batch_size_ * sizeof(uint32_t); // warehouse_update_keys_d_
+		bytes += batch_size_ * sizeof(uint32_t); // warehouse_update_keys_d_sorted_
+		bytes += batch_size_ * sizeof(uint32_t); // warehouse_update_keys_d_uni_
+		bytes += sizeof(uint32_t); // warehouse_num_runs_d_out_
+		bytes += batch_size_ * sizeof(SUBStream_warehouse_update_tuple);
+		bytes += batch_size_ * sizeof(SUBStream_warehouse_update_tuple);
+		bytes += batch_size_ * sizeof(SUBStream_warehouse_update_tuple);
+		bytes += batch_size_ * sizeof(uint32_t); // warehouse_counts_d_
+		bytes += batch_size_ * sizeof(uint32_t); // warehouse_offsets_d_
+
+		bytes += batch_size_ * sizeof(uint32_t); // district_update_keys_d_
+		bytes += batch_size_ * sizeof(uint32_t); // district_update_keys_d_sorted_
+		bytes += batch_size_ * sizeof(uint32_t); // district_update_keys_d_uni_
+		bytes += sizeof(uint32_t); // district_num_runs_d_out_
+		bytes += batch_size_ * sizeof(SUBStream_district_update_tuple);
+		bytes += batch_size_ * sizeof(SUBStream_district_update_tuple);
+		bytes += batch_size_ * sizeof(SUBStream_district_update_tuple);
+		bytes += batch_size_ * sizeof(uint32_t); // district_counts_d_
+		bytes += batch_size_ * sizeof(uint32_t); // district_offsets_d_
+#endif
+
+		bytes += batch_size_ * sizeof(uint32_t); // customer_update_keys_d_
+		bytes += batch_size_ * sizeof(uint32_t); // customer_update_keys_d_sorted_
+		bytes += batch_size_ * sizeof(uint32_t); // customer_update_keys_d_uni_
+		bytes += sizeof(uint32_t); // customer_num_runs_d_out_
+		bytes += batch_size_ * sizeof(SUBStream_customer_update_tuple);
+		bytes += batch_size_ * sizeof(SUBStream_customer_update_tuple);
+		bytes += batch_size_ * sizeof(SUBStream_customer_update_tuple);
+		bytes += batch_size_ * sizeof(uint32_t); // customer_counts_d_
+		bytes += batch_size_ * sizeof(uint32_t); // customer_offsets_d_
+
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(uint32_t); // stock_update_keys_d_
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(uint32_t); // stock_update_keys_d_sorted_
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(uint32_t); // stock_update_keys_d_uni_
+		bytes += sizeof(uint32_t); // stock_num_runs_d_out_
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(SUBStream_stock_update_tuple);
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(SUBStream_stock_update_tuple);
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(SUBStream_stock_update_tuple);
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(uint32_t); // stock_counts_d_
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(uint32_t); // stock_offsets_d_
+
+#ifndef ENABLE_CPU
+		bytes += warehouse_sort_temp_storage_bytes_;
+		bytes += district_sort_temp_storage_bytes_;
+#endif
+		bytes += customer_sort_temp_storage_bytes_;
+		bytes += stock_sort_temp_storage_bytes_;
+
+#ifndef ENABLE_CPU
+		bytes += warehouse_reduce_temp_storage_bytes_;
+		bytes += district_reduce_temp_storage_bytes_;
+#endif
+		bytes += customer_reduce_temp_storage_bytes_;
+		bytes += stock_reduce_temp_storage_bytes_;
+
+#ifndef ENABLE_CPU
+		bytes += warehouse_scan_temp_storage_bytes_;
+		bytes += district_scan_temp_storage_bytes_;
+#endif
+		bytes += customer_scan_temp_storage_bytes_;
+		bytes += stock_scan_temp_storage_bytes_;
+		return bytes;
+	}
+
+	inline size_t estimate_ycsb_controller_gpu_bytes() const {
+		size_t bytes = 0;
+		bytes += batch_size_ * sizeof(YCSB_query);
+		bytes += batch_size_ * sizeof(SUBStream_ycsb_result);
+
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t); // ycsb_update_keys_d_
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t); // ycsb_update_keys_d_sorted_
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(SUBStream_ycsb_update_tuple);
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(SUBStream_ycsb_update_tuple);
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t); // ycsb_offsets_d_
+
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t); // ycsb_unique_keys_out_d_
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t); // ycsb_unique_keys_counts_out_d_
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t); // ycsb_unique_keys_counts_out_filter_d_
+		bytes += sizeof(uint32_t); // ycsb_num_unique_out_d_
+
+		bytes += ycsb_encode_temp_storage_bytes_;
+		bytes += ycsb_sort_temp_storage_bytes_;
+		bytes += ycsb_scan_temp_storage_bytes_;
+		return bytes;
+	}
+
+	inline size_t estimate_gpudatabase_gpu_bytes() const {
+		if (config_.benchmark == TPCC) {
+			size_t bytes = 0;
+			bytes += tbl_warehouse_size_ * sizeof(WAREHOUSE_Table);
+			bytes += tbl_district_size_ * sizeof(DISTRICT_Table);
+			bytes += tbl_customer_size_ * sizeof(CUSTOMER_Table);
+			bytes += tbl_stock_size_ * sizeof(STOCK_Table);
+			bytes += tbl_item_size_ * sizeof(ITEM_Table);
+			bytes += sizeof(CUSTOMER_clast_index);
+			bytes += tbl_customer_size_ * sizeof(int); // customer_clast_index_h_->c_id
+			bytes += 1000 * tbl_district_size_ * sizeof(int); // customer_clast_index_h_->c_last_int
+			return bytes;
+		}
+		if (config_.benchmark == YCSB) {
+			return tbl_ycsb_size * sizeof(YCSB_Table);
+		}
+		return 0;
+	}
+
+	inline size_t estimate_controller_gpu_bytes() const {
+		size_t bytes = estimate_common_gpu_bytes();
+		if (config_.benchmark == TPCC) {
+			bytes += estimate_tpcc_controller_gpu_bytes();
+		} else if (config_.benchmark == YCSB) {
+			bytes += estimate_ycsb_controller_gpu_bytes();
+		}
+		return bytes;
+	}
+
+	inline double bytes_to_mib(size_t bytes) const {
+		return static_cast<double>(bytes) / (1024.0 * 1024.0);
+	}
+
+	inline void PrintGpuMemoryUsage() const {
+		const size_t gpudatabase_bytes = estimate_gpudatabase_gpu_bytes();
+		const size_t controller_bytes = estimate_controller_gpu_bytes();
+		const size_t total_bytes = gpudatabase_bytes + controller_bytes;
+
+		auto old_flags = std::cout.flags();
+		auto old_precision = std::cout.precision();
+
+		std::cout << std::fixed << std::setprecision(2);
+		std::cout << "  [SUBStreamHandle] GPUDatabase GPU footprint: "
+				<< bytes_to_mib(gpudatabase_bytes) << " MiB" << std::endl;
+		std::cout << "  [SUBStreamHandle] SUBStream GPU footprint: "
+				<< bytes_to_mib(controller_bytes) << " MiB";
+		if (config_.benchmark == TPCC) {
+			std::cout << " (common " << bytes_to_mib(estimate_common_gpu_bytes())
+					<< " MiB + tpcc " << bytes_to_mib(estimate_tpcc_controller_gpu_bytes()) << " MiB)";
+		} else if (config_.benchmark == YCSB) {
+			std::cout << " (common " << bytes_to_mib(estimate_common_gpu_bytes())
+					<< " MiB + ycsb " << bytes_to_mib(estimate_ycsb_controller_gpu_bytes()) << " MiB)";
+		}
+		std::cout << std::endl;
+		std::cout << "  [SUBStreamHandle] Total estimated GPU footprint: "
+				<< bytes_to_mib(total_bytes) << " MiB" << std::endl;
+
+		std::cout.flags(old_flags);
+		std::cout.precision(old_precision);
+
+		::PrintGpuMemoryUsage();
+	}
 
 	void detect_ycsb();
 

@@ -3,12 +3,16 @@
 #ifndef SUBHANDLE_CUH
 #define SUBHANDLE_CUH
 
+#include <iomanip>
+#include <iostream>
 
 #include "tpcc_config.h"
 #include "tpcc_schema.h"
 #include "tpcc_query.h"
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
+
+void PrintGpuMemoryUsage();
 
 struct alignas(16) SUB_Txn_Aux {
 	uint32_t *order_id;
@@ -150,6 +154,99 @@ private:
 	size_t customer_query_cnt_temp_storage_bytes_ = 0;
 	void *stock_exclusive_sum_temp_storage_{nullptr};
 	size_t stock_exclusive_sum_temp_storage_bytes_ = 0;
+
+	inline size_t estimate_common_gpu_bytes() const {
+		size_t bytes = 0;
+		bytes += tbl_district_size_ * sizeof(uint32_t);
+		bytes += tbl_district_size_ * sizeof(uint32_t);
+		bytes += tbl_district_size_ * sizeof(uint32_t);
+		bytes += tbl_district_size_ * sizeof(uint32_t);
+		bytes += batch_size_ * sizeof(uint32_t);
+		bytes += sizeof(SUB_Txn_Aux);
+		return bytes;
+	}
+
+	inline size_t estimate_tpcc_controller_gpu_bytes() const {
+		size_t bytes = 0;
+		bytes += neworder_size_ * sizeof(TPCC_Neworder_query);
+		bytes += payment_size_ * sizeof(TPCC_Payment_query);
+		bytes += neworder_size_ * sizeof(SUB_neworder_result);
+		bytes += payment_size_ * sizeof(SUB_payment_result);
+
+		bytes += batch_size_ * sizeof(uint32_t);
+		bytes += batch_size_ * sizeof(uint32_t);
+		bytes += batch_size_ * sizeof(uint32_t);
+		bytes += batch_size_ * sizeof(uint32_t);
+		bytes += tbl_customer_size_ * sizeof(uint32_t);
+		bytes += tbl_customer_size_ * sizeof(uint32_t);
+		bytes += tbl_customer_size_ * sizeof(uint32_t);
+		bytes += tbl_customer_size_ * sizeof(uint32_t);
+		bytes += tbl_customer_size_ * sizeof(uint32_t);
+		bytes += tbl_customer_size_ * sizeof(uint32_t);
+		bytes += sizeof(SUB_table_record);
+
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(uint32_t);
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(uint32_t);
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(uint32_t);
+		bytes += neworder_size_ * MAX_OL_CNT * sizeof(uint32_t);
+		bytes += tbl_stock_size_ * sizeof(uint32_t);
+		bytes += tbl_stock_size_ * sizeof(uint32_t);
+		bytes += tbl_stock_size_ * sizeof(uint32_t);
+		bytes += tbl_stock_size_ * sizeof(uint32_t);
+		bytes += tbl_stock_size_ * sizeof(uint32_t);
+		bytes += tbl_stock_size_ * sizeof(uint32_t);
+		bytes += sizeof(SUB_table_record);
+
+		bytes += customer_query_cnt_temp_storage_bytes_;
+		bytes += stock_exclusive_sum_temp_storage_bytes_;
+		return bytes;
+	}
+
+	inline size_t estimate_gpudatabase_gpu_bytes() const {
+		size_t bytes = 0;
+		bytes += tbl_warehouse_size_ * sizeof(WAREHOUSE_Table);
+		bytes += tbl_district_size_ * sizeof(DISTRICT_Table);
+		bytes += tbl_customer_size_ * sizeof(CUSTOMER_Table);
+		bytes += tbl_stock_size_ * sizeof(STOCK_Table);
+		bytes += tbl_item_size_ * sizeof(ITEM_Table);
+		bytes += sizeof(CUSTOMER_clast_index);
+		bytes += tbl_customer_size_ * sizeof(int);
+		bytes += 1000 * tbl_district_size_ * sizeof(int);
+		return bytes;
+	}
+
+	inline size_t estimate_controller_gpu_bytes() const {
+		return estimate_common_gpu_bytes() + estimate_tpcc_controller_gpu_bytes();
+	}
+
+	inline double bytes_to_mib(size_t bytes) const {
+		return static_cast<double>(bytes) / (1024.0 * 1024.0);
+	}
+
+	inline void PrintGpuMemoryUsage() const {
+		const size_t gpudatabase_bytes = estimate_gpudatabase_gpu_bytes();
+		const size_t controller_bytes = estimate_controller_gpu_bytes();
+		const size_t total_bytes = gpudatabase_bytes + controller_bytes;
+
+		auto old_flags = std::cout.flags();
+		auto old_precision = std::cout.precision();
+
+		std::cout << std::fixed << std::setprecision(2);
+		std::cout << "  [SUBHandle] GPUDatabase GPU footprint: "
+				<< bytes_to_mib(gpudatabase_bytes) << " MiB" << std::endl;
+		std::cout << "  [SUBHandle] SUB GPU footprint: "
+				<< bytes_to_mib(controller_bytes) << " MiB"
+				<< " (common " << bytes_to_mib(estimate_common_gpu_bytes())
+				<< " MiB + tpcc " << bytes_to_mib(estimate_tpcc_controller_gpu_bytes()) << " MiB)"
+				<< std::endl;
+		std::cout << "  [SUBHandle] Total estimated GPU footprint: "
+				<< bytes_to_mib(total_bytes) << " MiB" << std::endl;
+
+		std::cout.flags(old_flags);
+		std::cout.precision(old_precision);
+
+		::PrintGpuMemoryUsage();
+	}
 
 	void clear_auxiliary_struct();
 
