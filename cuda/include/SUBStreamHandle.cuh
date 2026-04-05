@@ -17,9 +17,8 @@
 
 #define ENABLE_OVERLAP 1
 
-// #define EVENT_STATISTICS 1
+#define EVENT_STATISTICS 1
 
-#define SUBSTREAM_POPULAR_KEY_MASK 0xffffffff
 #define SUBSTREAM_POPULAR_KEY_THRESHOLD 8
 
 struct alignas(16) SUBStream_Txn_Aux {
