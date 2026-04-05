@@ -453,6 +453,18 @@ void SUBStreamHandle::import_ycsb(void *export_queries) {
 }
 
 void SUBStreamHandle::print_stats() {
+	auto print_percentiles = [](const std::vector<double> &samples, const char *label) {
+		if (samples.empty()) return;
+		const size_t n = samples.size();
+		const auto p50 = samples[static_cast<size_t>(0.50 * static_cast<double>(n - 1))];
+		const auto p90 = samples[static_cast<size_t>(0.90 * static_cast<double>(n - 1))];
+		const auto p99 = samples[static_cast<size_t>(0.99 * static_cast<double>(n - 1))];
+		std::cout << "  [SUBStreamHandle] " << label << " Latency (us) -> P50: " << p50
+				<< ", P90: " << p90
+				<< ", P99: " << p99
+				<< ", Max: " << samples.back() << std::endl;
+	};
+
 	if (batch_cnt_ > 0) {
 		std::cout << "  [SUBStreamHandle] copy time cost: " << copy_time_ / batch_cnt_ << " μs" << std::endl;
 		std::cout << "  [SUBStreamHandle] exec time cost: " << exec_time_ / batch_cnt_ << " μs" << std::endl;
@@ -461,96 +473,27 @@ void SUBStreamHandle::print_stats() {
 	}
 #ifdef EVENT_STATISTICS
 	std::sort(time_exec.begin(), time_exec.end());
+	std::sort(time_cpu_exec.begin(), time_cpu_exec.end());
 
-	size_t n = time_exec.size();
-	double p50 = time_exec[static_cast<size_t>(n * 0.50)];
-	double p90 = time_exec[static_cast<size_t>(n * 0.90)];
-	double p99 = time_exec[static_cast<size_t>(n * 0.99)];
-
-	std::cout << "  [SUBStreamHandle] exec Latency (us) -> P50: " << p50
-			<< ", P90: " << p90
-			<< ", P99: " << p99
-			<< ", Max: " << time_exec.back() << std::endl;
-	n = time_cpu_exec.size();
-	p50 = time_cpu_exec[static_cast<size_t>(n * 0.50)];
-	p90 = time_cpu_exec[static_cast<size_t>(n * 0.90)];
-	p99 = time_cpu_exec[static_cast<size_t>(n * 0.99)];
-
-	std::cout << "  [SUBStreamHandle] cpu exec Latency (us) -> P50: " << p50
-			<< ", P90: " << p90
-			<< ", P99: " << p99
-			<< ", Max: " << time_cpu_exec.back() << std::endl;
+	print_percentiles(time_exec, "exec");
+	print_percentiles(time_cpu_exec, "cpu exec");
 
 	if (batch_cnt_ > 0) {
 		if (config_.benchmark == TPCC) {
 			std::sort(time_flatten_cust.begin(), time_flatten_cust.end());
 			std::sort(time_prepare_cust.begin(), time_prepare_cust.end());
 			std::sort(time_exec_cust.begin(), time_exec_cust.end());
-
-			n = time_flatten_cust.size();
-			p50 = time_flatten_cust[static_cast<size_t>(n * 0.50)];
-			p90 = time_flatten_cust[static_cast<size_t>(n * 0.90)];
-			p99 = time_flatten_cust[static_cast<size_t>(n * 0.99)];
-
-			std::cout << "  [SUBStreamHandle] flatten cust Latency (us) -> P50: " << p50
-					<< ", P90: " << p90
-					<< ", P99: " << p99
-					<< ", Max: " << time_flatten_cust.back() << std::endl;
-
-			n = time_prepare_cust.size();
-			p50 = time_prepare_cust[static_cast<size_t>(n * 0.50)];
-			p90 = time_prepare_cust[static_cast<size_t>(n * 0.90)];
-			p99 = time_prepare_cust[static_cast<size_t>(n * 0.99)];
-
-			std::cout << "  [SUBStreamHandle] prepare cust Latency (us) -> P50: " << p50
-					<< ", P90: " << p90
-					<< ", P99: " << p99
-					<< ", Max: " << time_prepare_cust.back() << std::endl;
-
-			n = time_exec_cust.size();
-			p50 = time_exec_cust[static_cast<size_t>(n * 0.50)];
-			p90 = time_exec_cust[static_cast<size_t>(n * 0.90)];
-			p99 = time_exec_cust[static_cast<size_t>(n * 0.99)];
-
-			std::cout << "  [SUBStreamHandle] exec cust Latency (us) -> P50: " << p50
-					<< ", P90: " << p90
-					<< ", P99: " << p99
-					<< ", Max: " << time_exec_cust.back() << std::endl;
+			print_percentiles(time_flatten_cust, "flatten cust");
+			print_percentiles(time_prepare_cust, "prepare cust");
+			print_percentiles(time_exec_cust, "exec cust");
 
 			if (neworder_size_ > 0) {
 				std::sort(time_flatten_stock.begin(), time_flatten_stock.end());
 				std::sort(time_prepare_stock.begin(), time_prepare_stock.end());
 				std::sort(time_exec_stock.begin(), time_exec_stock.end());
-
-				n = time_flatten_stock.size();
-				p50 = time_flatten_stock[static_cast<size_t>(n * 0.50)];
-				p90 = time_flatten_stock[static_cast<size_t>(n * 0.90)];
-				p99 = time_flatten_stock[static_cast<size_t>(n * 0.99)];
-
-				std::cout << "  [SUBStreamHandle] flatten stock Latency (us) -> P50: " << p50
-						<< ", P90: " << p90
-						<< ", P99: " << p99
-						<< ", Max: " << time_flatten_stock.back() << std::endl;
-
-				n = time_prepare_stock.size();
-				p50 = time_prepare_stock[static_cast<size_t>(n * 0.50)];
-				p90 = time_prepare_stock[static_cast<size_t>(n * 0.90)];
-				p99 = time_prepare_stock[static_cast<size_t>(n * 0.99)];
-
-				std::cout << "  [SUBStreamHandle] prepare stock Latency (us) -> P50: " << p50
-						<< ", P90: " << p90
-						<< ", P99: " << p99
-						<< ", Max: " << time_prepare_stock.back() << std::endl;
-
-				n = time_exec_stock.size();
-				p50 = time_exec_stock[static_cast<size_t>(n * 0.50)];
-				p90 = time_exec_stock[static_cast<size_t>(n * 0.90)];
-				p99 = time_exec_stock[static_cast<size_t>(n * 0.99)];
-
-				std::cout << "  [SUBStreamHandle] exec stock Latency (us) -> P50: " << p50
-						<< ", P90: " << p90
-						<< ", P99: " << p99
-						<< ", Max: " << time_exec_stock.back() << std::endl;
+				print_percentiles(time_flatten_stock, "flatten stock");
+				print_percentiles(time_prepare_stock, "prepare stock");
+				print_percentiles(time_exec_stock, "exec stock");
 			}
 			PrintOverlapAnalysis(profile_history);
 		} else {

@@ -3,11 +3,29 @@
 #ifndef YCSB_WORKLOAD_H
 #define YCSB_WORKLOAD_H
 
+#include <atomic>
+
+#include "experiment_config.h"
 #include "print.h"
 #include "workload.h"
 #include "ycsb_database.h"
 #include "ycsb_worker.h"
 #include "ycsb_random.h" // 假设有一个随机数生成器
+
+inline void PrintYCSBExperimentSwitches() {
+#if H2DB_YCSB_PRINT_EXPERIMENT_CONFIG
+	static std::atomic<bool> printed{false};
+	if (printed.exchange(true)) return;
+
+	std::cout << "[YCSB-Experiment] latency_stats=" << H2DB_ENABLE_LATENCY_STATS
+			<< ", contention_stats=" << H2DB_YCSB_ENABLE_CONTENTION_STATS
+			<< ", hotspot_mode=" << H2DB_YCSB_ENABLE_HOTSPOT
+			<< ", hotspot_hotset_percent=" << H2DB_YCSB_HOTSPOT_HOTSET_PERCENT
+			<< ", hotspot_access_percent=" << H2DB_YCSB_HOTSPOT_ACCESS_PERCENT
+			<< ", substream_popular_key_threshold=" << H2DB_SUBSTREAM_POPULAR_KEY_THRESHOLD
+			<< std::endl;
+#endif
+}
 
 template<class HeaderPolicy>
 class YCSBCPUWorkload : public Workload {
@@ -26,6 +44,7 @@ protected:
 	}
 
 	void LoadData() override {
+		PrintYCSBExperimentSwitches();
 		auto ycsb_db = static_cast<YCSBDatabase<HeaderPolicy> *>(db_);
 		if (!ycsb_db)throw std::runtime_error("Invalid Database Type");
 		uint64_t table_size = this->config_.scale_factor * YCSB_SF_UNIT_SIZE;
@@ -111,6 +130,7 @@ protected:
 	}
 
 	void LoadData() override {
+		PrintYCSBExperimentSwitches();
 		auto ycsb_db = static_cast<YCSBDatabase<HeaderPolicy> *>(db_);
 		if (!ycsb_db)throw std::runtime_error("Invalid Database Type");
 		uint64_t table_size = this->config_.scale_factor * YCSB_SF_UNIT_SIZE;

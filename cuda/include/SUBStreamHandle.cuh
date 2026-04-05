@@ -12,14 +12,7 @@
 #include "tpcc_query.h"
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
-
-#define ENABLE_CPU 1
-
-#define ENABLE_OVERLAP 1
-
-#define EVENT_STATISTICS 1
-
-#define SUBSTREAM_POPULAR_KEY_THRESHOLD 8
+#include "experiment_config.h"
 
 struct alignas(16) SUBStream_Txn_Aux {
 	uint32_t *order_id;

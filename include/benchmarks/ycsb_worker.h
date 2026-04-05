@@ -4,13 +4,86 @@
 #define YCSB_WORKER_H
 
 #include <set>
+#include <unordered_map>
 
 #include "cc_factory.h"
+#include "experiment_config.h"
 #include "worker.h"
 #include "ycsb_database.h"
 #include "ycsb_query.h"
 #include "ycsb_random.h"
 #include "gpu_interface.h"
+
+inline uint64_t GetYCSBTableSize(const Workload *workload) {
+	return workload->GetConfig().scale_factor * YCSB_SF_UNIT_SIZE;
+}
+
+inline uint64_t GetYCSBHotsetSize(uint64_t table_size) {
+	if (table_size == 0) return 0;
+	uint64_t hotset_size = table_size * H2DB_YCSB_HOTSPOT_HOTSET_PERCENT / 100;
+	if (hotset_size == 0) hotset_size = 1;
+	return std::min(hotset_size, table_size);
+}
+
+inline uint64_t NextYCSBRequestKey(YCSBRandom &rng,
+                                   ScrambledZipfianGenerator *zipf_gen,
+                                   uint64_t table_size) {
+#if H2DB_YCSB_ENABLE_HOTSPOT
+	const uint64_t hotset_size = GetYCSBHotsetSize(table_size);
+	if (hotset_size >= table_size) {
+		return rng.UniformDist(0, table_size - 1);
+	}
+	if (rng.RandomDouble() < static_cast<double>(H2DB_YCSB_HOTSPOT_ACCESS_PERCENT) / 100.0) {
+		return rng.UniformDist(0, hotset_size - 1);
+	}
+	return rng.UniformDist(hotset_size, table_size - 1);
+#else
+	return zipf_gen->Next(rng);
+#endif
+}
+
+inline void RecordYCSBContentionStats(const YCSB_query *queries,
+                                      size_t query_count,
+                                      WorkerStats &stats) {
+#if H2DB_YCSB_ENABLE_CONTENTION_STATS
+	if (queries == nullptr || query_count == 0) return;
+
+	std::unordered_map<uint32_t, uint32_t> key_frequency;
+	key_frequency.reserve(query_count * YCSB_REQ_PER_TXN);
+
+	uint64_t total_requests = 0;
+	uint64_t hot_accesses = 0;
+	uint64_t max_key_frequency = 0;
+
+	for (size_t query_idx = 0; query_idx < query_count; ++query_idx) {
+		for (int req_idx = 0; req_idx < YCSB_REQ_PER_TXN; ++req_idx) {
+			const auto key = queries[query_idx].requests[req_idx].key;
+			const auto count = ++key_frequency[key];
+			max_key_frequency = std::max<uint64_t>(max_key_frequency, count);
+			++total_requests;
+		}
+	}
+
+	uint64_t hot_key_count = 0;
+	for (const auto &[key, count]: key_frequency) {
+		(void) key;
+		if (count > H2DB_SUBSTREAM_POPULAR_KEY_THRESHOLD) {
+			++hot_key_count;
+			hot_accesses += count;
+		}
+	}
+
+	stats.record_contention_sample(total_requests,
+	                               key_frequency.size(),
+	                               hot_key_count,
+	                               hot_accesses,
+	                               max_key_frequency);
+#else
+	(void) queries;
+	(void) query_count;
+	(void) stats;
+#endif
+}
 
 template<typename HeaderPolicy>
 class YCSBCpuWorker : public Worker {
@@ -35,7 +108,10 @@ public:
 		std::cout << "    avg gen time    : " << stats_.gen_time / total_txns << "ns" << std::endl;
 		std::cout << "    avg exec time   : " << stats_.exec_time / total_txns << "μs" << std::endl;
 #ifdef LATENCY_STATISTICS
-		stats_.print_latencies();
+		stats_.print_latencies("Txn");
+#endif
+#if H2DB_YCSB_ENABLE_CONTENTION_STATS
+		stats_.print_contention("Txn");
 #endif
 	}
 
@@ -73,8 +149,11 @@ protected:
 			auto stop = std::chrono::high_resolution_clock::now();
 			stats_.latencies.push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
 #endif
+			RecordYCSBContentionStats(&query_, 1, stats_);
 		}
 #ifdef LATENCY_STATISTICS
+		stats_.sort_latencies();
+#elif H2DB_YCSB_ENABLE_CONTENTION_STATS
 		stats_.sort_latencies();
 #endif
 		stats_.commits = cc_manager_->get_commit();
@@ -87,9 +166,10 @@ protected:
 		auto start = std::chrono::high_resolution_clock::now();
 		std::memset(&query_, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
+		const auto table_size = GetYCSBTableSize(workload_);
 
 		while (unique_keys.size() < YCSB_REQ_PER_TXN) {
-			auto key = zipf_gen_->Next(rng_);
+			auto key = NextYCSBRequestKey(rng_, zipf_gen_, table_size);
 			unique_keys.insert(key); // 使用 set 自动去重
 		}
 
@@ -178,7 +258,10 @@ public:
 		std::cout << "    avg gen batch time  : " << stats_.gen_time / 1'000 / batch_cnt_ << "μs" << std::endl;
 		std::cout << "    avg exec batch time : " << stats_.exec_time / batch_cnt_ << "μs" << std::endl;
 #ifdef LATENCY_STATISTICS
-		stats_.print_latencies();
+		stats_.print_latencies("Batch");
+#endif
+#if H2DB_YCSB_ENABLE_CONTENTION_STATS
+		stats_.print_contention("Batch");
 #endif
 	}
 
@@ -205,6 +288,7 @@ protected:
 			for (auto i = 0; i < batch_size_; ++i) {
 				GenerateQuery();
 			}
+			RecordYCSBContentionStats(queries_.data(), queries_.size(), stats_);
 			auto flag = std::chrono::high_resolution_clock::now();
 			RunTxnOnGPU();
 			auto stop = std::chrono::high_resolution_clock::now();
@@ -228,6 +312,8 @@ protected:
 		}
 #ifdef LATENCY_STATISTICS
 		stats_.sort_latencies();
+#elif H2DB_YCSB_ENABLE_CONTENTION_STATS
+		stats_.sort_latencies();
 #endif
 	}
 
@@ -236,9 +322,10 @@ protected:
 		YCSB_query query = {};
 		std::memset(&query, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
+		const auto table_size = GetYCSBTableSize(workload_);
 
 		while (unique_keys.size() < YCSB_REQ_PER_TXN) {
-			auto key = zipf_gen_->Next(rng_);
+			auto key = NextYCSBRequestKey(rng_, zipf_gen_, table_size);
 			unique_keys.insert(key); // 使用 set 自动去重
 		}
 
