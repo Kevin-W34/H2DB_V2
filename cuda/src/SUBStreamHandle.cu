@@ -1,12 +1,52 @@
 #include "SUBStreamHandle.cuh"
 
 #include <chrono>
+#include <thread>
 #include <cub/cub.cuh>
 
 #include "common_gpu.cuh"
 #include "cooperative_groups.h"
 #include "gpu_interface.cuh"
 #include "cooperative_groups/scan.h"
+
+namespace {
+template <typename Fn>
+void launch_segmented_threads(uint32_t row_count, uint32_t thread_count, Fn &&fn)
+{
+	if (row_count == 0)
+	{
+		return;
+	}
+
+	const uint32_t worker_count = std::max<uint32_t>(1, std::min(row_count, thread_count));
+	const uint32_t rows_per_worker = (row_count + worker_count - 1) / worker_count;
+	std::vector<std::thread> workers;
+	workers.reserve(worker_count);
+
+	for (uint32_t worker_idx = 0; worker_idx < worker_count; ++worker_idx)
+	{
+		const uint32_t row_begin = worker_idx * rows_per_worker;
+		const uint32_t row_end = std::min(row_count, row_begin + rows_per_worker);
+		if (row_begin >= row_end)
+		{
+			break;
+		}
+		workers.emplace_back([row_begin, row_end, &fn]()
+							 { fn(row_begin, row_end); });
+	}
+
+	for (auto &worker : workers)
+	{
+		worker.join();
+	}
+}
+
+inline uint32_t default_cpu_worker_count()
+{
+	const uint32_t hw_threads = std::thread::hardware_concurrency();
+	return hw_threads == 0 ? 4u : hw_threads;
+}
+} // namespace
 
 SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 	: config_(config), batch_size_(config.batch_size),
@@ -1093,6 +1133,89 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db)
 #endif
 #endif
 #ifdef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#ifdef EVENT_STATISTICS
+	auto start = std::chrono::high_resolution_clock::now();
+#endif
+
+#ifdef ENABLE_CPU
+	auto tbl_warehouse = tpcc_db->get_warehouse_cpu();
+	auto tbl_district = tpcc_db->get_district_cpu();
+
+	const uint32_t hw_threads = default_cpu_worker_count();
+	const uint32_t warehouse_threads = std::min<uint32_t>(
+		static_cast<uint32_t>(tbl_warehouse_size_), std::max<uint32_t>(1, hw_threads / 2));
+	const uint32_t district_threads = std::min<uint32_t>(
+		static_cast<uint32_t>(tbl_district_size_), std::max<uint32_t>(1, hw_threads - warehouse_threads));
+
+	auto warehouse_worker = [&](uint32_t row_begin, uint32_t row_end)
+	{
+		for (uint32_t i = 0; i < neworder_size_; ++i)
+		{
+			const auto &neworder = neworder_query_h_[i];
+			const uint32_t w_id = neworder.no_w_id - 1;
+			if (w_id < row_begin || w_id >= row_end)
+			{
+				continue;
+			}
+			volatile auto w_tax = tbl_warehouse[w_id].W_TAX;
+			(void)w_tax;
+		}
+		for (uint32_t j = 0; j < payment_size_; ++j)
+		{
+			const auto &payment = payment_query_h_[j];
+			const uint32_t w_id = payment.p_w_id - 1;
+			if (w_id < row_begin || w_id >= row_end)
+			{
+				continue;
+			}
+			tbl_warehouse[w_id].W_YTD += payment.p_h_amount;
+		}
+	};
+
+	auto district_worker = [&](uint32_t row_begin, uint32_t row_end)
+	{
+		for (uint32_t i = 0; i < neworder_size_; ++i)
+		{
+			const auto &neworder = neworder_query_h_[i];
+			const uint32_t w_id = neworder.no_w_id - 1;
+			const uint32_t d_id = neworder.no_d_id - 1;
+			const uint32_t row_id = w_id * DIST_PER_WH + d_id;
+			if (row_id < row_begin || row_id >= row_end)
+			{
+				continue;
+			}
+			volatile auto d_tax = tbl_district[row_id].D_TAX;
+			(void)d_tax;
+		}
+		for (uint32_t j = 0; j < payment_size_; ++j)
+		{
+			const auto &payment = payment_query_h_[j];
+			const uint32_t w_id = payment.p_w_id - 1;
+			const uint32_t d_id = payment.p_d_id - 1;
+			const uint32_t row_id = w_id * DIST_PER_WH + d_id;
+			if (row_id < row_begin || row_id >= row_end)
+			{
+				continue;
+			}
+			tbl_district[row_id].D_YTD += payment.p_h_amount;
+		}
+	};
+
+	std::thread warehouse_launcher([&]()
+								   { launch_segmented_threads(static_cast<uint32_t>(tbl_warehouse_size_),
+															  warehouse_threads, warehouse_worker); });
+	std::thread district_launcher([&]()
+								  { launch_segmented_threads(static_cast<uint32_t>(tbl_district_size_),
+															 district_threads, district_worker); });
+	warehouse_launcher.join();
+	district_launcher.join();
+#endif
+
+#ifdef EVENT_STATISTICS
+	auto stop = std::chrono::high_resolution_clock::now();
+	auto dur = std::chrono::duration_cast<std::chrono::microseconds>(stop - start);
+	time_cpu_exec.push_back(dur.count());
+#endif
 
 #endif
 }
@@ -1327,6 +1450,73 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 #endif
 
 #ifdef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#ifdef ENABLE_CPU
+#ifdef SUBSTREAM_YCSB_BREAKDOWN
+	current_ycsb_profile_.has_copy_wait = true;
+	current_ycsb_profile_.t_copy_wait_start = std::chrono::high_resolution_clock::now();
+#endif
+	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
+#ifdef SUBSTREAM_YCSB_BREAKDOWN
+	current_ycsb_profile_.t_copy_wait_end = std::chrono::high_resolution_clock::now();
+	current_ycsb_profile_.copy_wait_us += static_cast<double>(
+		std::chrono::duration_cast<std::chrono::microseconds>(
+			current_ycsb_profile_.t_copy_wait_end - current_ycsb_profile_.t_copy_wait_start)
+			.count());
+	current_ycsb_profile_.num_unique = ycsb_num_unique_out_h_[0];
+	current_ycsb_profile_.has_cpu_assist = true;
+	current_ycsb_profile_.t_cpu_assist_start = std::chrono::high_resolution_clock::now();
+	uint32_t offloaded_hot_keys = 0;
+	uint32_t offloaded_accesses = 0;
+#endif
+
+	const uint32_t worker_count = std::min<uint32_t>(
+		static_cast<uint32_t>(tbl_ycsb_size), default_cpu_worker_count());
+	auto *tbl_ycsb = ycsb_db->get_ycsb_cpu();
+
+	launch_segmented_threads(static_cast<uint32_t>(tbl_ycsb_size), worker_count,
+							 [&](uint32_t row_begin, uint32_t row_end)
+							 {
+								 uint32_t offset = 0;
+								 for (uint32_t i = 0; i < ycsb_num_unique_out_h_[0]; ++i)
+								 {
+									 const uint32_t filter_count = ycsb_unique_keys_counts_out_filter_h_[i];
+									 const uint32_t real_count = ycsb_unique_keys_counts_out_h_[i];
+									 const uint32_t key = ycsb_unique_keys_out_h_[i];
+									 const bool is_hot_key = filter_count == 0;
+									 const bool in_range = key >= row_begin && key < row_end;
+
+#ifdef SUBSTREAM_YCSB_BREAKDOWN
+									 if (is_hot_key && row_begin == 0)
+									 {
+										 ++offloaded_hot_keys;
+										 offloaded_accesses += real_count;
+									 }
+#endif
+
+									 if (!is_hot_key || !in_range)
+									 {
+										 offset += real_count;
+										 continue;
+									 }
+
+									 for (uint32_t j = 0; j < real_count; ++j)
+									 {
+										 const uint32_t txn_id = ycsb_update_results_h_sorted_[offset++].txn_id;
+										 tbl_ycsb[key].txn_id = txn_id;
+									 }
+								 }
+							 });
+
+#ifdef SUBSTREAM_YCSB_BREAKDOWN
+	current_ycsb_profile_.t_cpu_assist_end = std::chrono::high_resolution_clock::now();
+	current_ycsb_profile_.cpu_assist_us += static_cast<double>(
+		std::chrono::duration_cast<std::chrono::microseconds>(
+			current_ycsb_profile_.t_cpu_assist_end - current_ycsb_profile_.t_cpu_assist_start)
+			.count());
+	current_ycsb_profile_.offloaded_hot_keys = offloaded_hot_keys;
+	current_ycsb_profile_.offloaded_accesses = offloaded_accesses;
+#endif
+#endif
 
 #endif
 }
