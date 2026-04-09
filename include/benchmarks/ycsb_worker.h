@@ -3,6 +3,8 @@
 #ifndef YCSB_WORKER_H
 #define YCSB_WORKER_H
 
+#include <array>
+#include <memory>
 #include <set>
 #include <unordered_map>
 
@@ -84,6 +86,27 @@ inline void RecordYCSBContentionStats(const YCSB_query *queries,
 	(void) stats;
 #endif
 }
+
+struct YCSBContentionSweepPhaseConfig {
+	const char *label;
+	double txn_dist;
+};
+
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+inline constexpr std::array<YCSBContentionSweepPhaseConfig, 3> kYCSBContentionSweepPhases{{
+	{"low", H2DB_YCSB_CONTENTION_SWEEP_TXN_DIST_LOW},
+	{"mid", H2DB_YCSB_CONTENTION_SWEEP_TXN_DIST_MID},
+	{"high", H2DB_YCSB_CONTENTION_SWEEP_TXN_DIST_HIGH},
+}};
+#endif
+
+struct YCSBContentionSweepPhaseStats {
+	uint64_t batch_count{0};
+	uint64_t commits{0};
+	uint64_t aborts{0};
+	uint64_t wall_time_us{0};
+	WorkerStats contention_stats{};
+};
 
 template<typename HeaderPolicy>
 class YCSBCpuWorker : public Worker {
@@ -233,6 +256,13 @@ public:
 		  zipf_gen_(zipf_gen),
 		  queries_(GetMemoryResource()) {
 		batch_size_ = wl->GetConfig().batch_size;
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP && !H2DB_YCSB_ENABLE_HOTSPOT
+		const auto table_size = GetYCSBTableSize(wl);
+		for (size_t phase_idx = 0; phase_idx < kYCSBContentionSweepPhases.size(); ++phase_idx) {
+			sweep_zipf_gens_[phase_idx] = std::make_unique<ScrambledZipfianGenerator>(
+				0, table_size - 1, kYCSBContentionSweepPhases[phase_idx].txn_dist);
+		}
+#endif
 	}
 
 	void Init() override {
@@ -263,12 +293,19 @@ public:
 #if H2DB_YCSB_ENABLE_CONTENTION_STATS
 		stats_.print_contention("Batch");
 #endif
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+		PrintContentionSweepStats();
+#endif
 	}
 
 protected:
 	YCSBRandom rng_; // 假设的随机数类
 	std::pmr::vector<YCSB_query> queries_;
 	ScrambledZipfianGenerator *zipf_gen_;
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+	std::array<std::unique_ptr<ScrambledZipfianGenerator>, kYCSBContentionSweepPhases.size()> sweep_zipf_gens_{};
+	std::array<YCSBContentionSweepPhaseStats, kYCSBContentionSweepPhases.size()> sweep_phase_stats_{};
+#endif
 
 	uint32_t batch_size_{0};
 	uint32_t commit_cnt_{0};
@@ -279,21 +316,99 @@ protected:
 	void *gpu_handle_{nullptr};
 	uint64_t run_time_{0};
 
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+	bool EnableContentionSweep() const {
+		return workload_->GetConfig().selected_cc == SUBSTREAM;
+	}
+
+	size_t GetContentionSweepPhaseIndex() const {
+		if (!EnableContentionSweep()) return 0;
+		return (batch_cnt_ / H2DB_YCSB_CONTENTION_SWEEP_BATCHES_PER_PHASE) %
+		       kYCSBContentionSweepPhases.size();
+	}
+
+	ScrambledZipfianGenerator *GetActiveZipfGenerator() {
+#if H2DB_YCSB_ENABLE_HOTSPOT
+		return zipf_gen_;
+#else
+		if (!EnableContentionSweep()) return zipf_gen_;
+		return sweep_zipf_gens_[GetContentionSweepPhaseIndex()].get();
+#endif
+	}
+
+	void RecordContentionSweepStats(const YCSB_query *queries, size_t query_count) {
+		if (!EnableContentionSweep()) return;
+		auto &phase_stats = sweep_phase_stats_[GetContentionSweepPhaseIndex()];
+		RecordYCSBContentionStats(queries, query_count, phase_stats.contention_stats);
+	}
+
+	void FinalizeContentionSweepPhase(size_t phase_idx, uint64_t batch_wall_us) {
+		if (!EnableContentionSweep()) return;
+		auto &phase_stats = sweep_phase_stats_[phase_idx];
+		++phase_stats.batch_count;
+		phase_stats.commits += commit_cnt_;
+		phase_stats.aborts += abort_cnt_;
+		phase_stats.wall_time_us += batch_wall_us;
+	}
+
+	void PrintContentionSweepStats() const {
+		if (!EnableContentionSweep()) return;
+
+		std::cout << "    SUBStream YCSB contention sweep:" << std::endl;
+#if H2DB_YCSB_ENABLE_HOTSPOT
+		std::cout << "      hotspot mode is enabled, so txn_dist sweep is bypassed by key generation." << std::endl;
+#else
+		for (size_t phase_idx = 0; phase_idx < kYCSBContentionSweepPhases.size(); ++phase_idx) {
+			const auto &phase = kYCSBContentionSweepPhases[phase_idx];
+			const auto &phase_stats = sweep_phase_stats_[phase_idx];
+			const uint64_t total_txns = phase_stats.commits + phase_stats.aborts;
+			const double tps = phase_stats.wall_time_us == 0
+				                   ? 0.0
+				                   : static_cast<double>(phase_stats.commits) * 1'000'000.0 /
+				                     static_cast<double>(phase_stats.wall_time_us);
+
+			std::cout << "      phase=" << phase.label
+					<< ", txn_dist=" << phase.txn_dist
+					<< ", batches=" << phase_stats.batch_count
+					<< ", total_txns=" << total_txns
+					<< ", commits=" << phase_stats.commits
+					<< ", aborts=" << phase_stats.aborts
+					<< ", tps=" << tps
+					<< " txns/sec" << std::endl;
+#if H2DB_YCSB_ENABLE_CONTENTION_STATS
+			phase_stats.contention_stats.print_contention(phase.label);
+#endif
+		}
+#endif
+	}
+#endif
+
 	void RunBenchmark() override {
 		while (running_.load(std::memory_order_acquire)) {
 			// 1. 事务开始前重置内存池
 			ResetMemoryPool();
 			queries_.reserve(batch_size_);
+			const auto phase_idx =
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+					GetContentionSweepPhaseIndex();
+#else
+					0u;
+#endif
 			auto start = std::chrono::high_resolution_clock::now();
 			for (auto i = 0; i < batch_size_; ++i) {
 				GenerateQuery();
 			}
 			RecordYCSBContentionStats(queries_.data(), queries_.size(), stats_);
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+			RecordContentionSweepStats(queries_.data(), queries_.size());
+#endif
 			auto flag = std::chrono::high_resolution_clock::now();
 			RunTxnOnGPU();
 			auto stop = std::chrono::high_resolution_clock::now();
 			stats_.gen_time += std::chrono::duration_cast<std::chrono::nanoseconds>(flag - start).count();
 			stats_.exec_time += std::chrono::duration_cast<std::chrono::microseconds>(stop - flag).count();
+			const uint64_t batch_wall_us =
+				std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
 
 #ifdef LATENCY_STATISTICS
 			stats_.batch_latencies.
@@ -307,6 +422,9 @@ protected:
 
 			txn_id_ = 0;
 
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+			FinalizeContentionSweepPhase(phase_idx, batch_wall_us);
+#endif
 			++batch_cnt_;
 			queries_.clear();
 		}
@@ -314,6 +432,11 @@ protected:
 		stats_.sort_latencies();
 #elif H2DB_YCSB_ENABLE_CONTENTION_STATS
 		stats_.sort_latencies();
+#endif
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+		for (auto &phase_stats: sweep_phase_stats_) {
+			phase_stats.contention_stats.sort_latencies();
+		}
 #endif
 	}
 
@@ -323,9 +446,15 @@ protected:
 		std::memset(&query, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
 		const auto table_size = GetYCSBTableSize(workload_);
+		auto *active_zipf_gen =
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+				GetActiveZipfGenerator();
+#else
+				zipf_gen_;
+#endif
 
 		while (unique_keys.size() < YCSB_REQ_PER_TXN) {
-			auto key = NextYCSBRequestKey(rng_, zipf_gen_, table_size);
+			auto key = NextYCSBRequestKey(rng_, active_zipf_gen, table_size);
 			unique_keys.insert(key); // 使用 set 自动去重
 		}
 

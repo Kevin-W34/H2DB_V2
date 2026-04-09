@@ -22,6 +22,11 @@ inline void PrintYCSBExperimentSwitches() {
 			<< ", hotspot_mode=" << H2DB_YCSB_ENABLE_HOTSPOT
 			<< ", hotspot_hotset_percent=" << H2DB_YCSB_HOTSPOT_HOTSET_PERCENT
 			<< ", hotspot_access_percent=" << H2DB_YCSB_HOTSPOT_ACCESS_PERCENT
+			<< ", contention_sweep=" << H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+			<< ", contention_sweep_batches_per_phase=" << H2DB_YCSB_CONTENTION_SWEEP_BATCHES_PER_PHASE
+			<< ", contention_sweep_txn_dist_low=" << H2DB_YCSB_CONTENTION_SWEEP_TXN_DIST_LOW
+			<< ", contention_sweep_txn_dist_mid=" << H2DB_YCSB_CONTENTION_SWEEP_TXN_DIST_MID
+			<< ", contention_sweep_txn_dist_high=" << H2DB_YCSB_CONTENTION_SWEEP_TXN_DIST_HIGH
 			<< ", substream_popular_key_threshold=" << H2DB_SUBSTREAM_POPULAR_KEY_THRESHOLD
 			<< std::endl;
 #endif
