@@ -1076,7 +1076,7 @@ void SUBStreamHandle::prepare_ycsb_kernel()
 
 void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db)
 {
-#ifndef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#ifdef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
 #ifdef EVENT_STATISTICS
 	auto start = std::chrono::high_resolution_clock::now();
 #endif
@@ -1132,7 +1132,7 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db)
 	time_cpu_exec.push_back(dur.count());
 #endif
 #endif
-#ifdef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#ifndef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
 #ifdef EVENT_STATISTICS
 	auto start = std::chrono::high_resolution_clock::now();
 #endif
@@ -1397,7 +1397,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 {
-#ifndef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#ifdef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
 #ifdef ENABLE_CPU
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	current_ycsb_profile_.has_copy_wait = true;
@@ -1449,7 +1449,7 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 #endif
 #endif
 
-#ifdef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#ifndef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
 #ifdef ENABLE_CPU
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	current_ycsb_profile_.has_copy_wait = true;
