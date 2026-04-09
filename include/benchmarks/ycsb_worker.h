@@ -414,6 +414,9 @@ protected:
 			stats_.batch_latencies.
 					push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
 #endif
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+			FinalizeContentionSweepPhase(phase_idx, batch_wall_us);
+#endif
 			stats_.commits += commit_cnt_;
 			stats_.aborts += abort_cnt_;
 
@@ -421,10 +424,6 @@ protected:
 			abort_cnt_ = 0;
 
 			txn_id_ = 0;
-
-#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
-			FinalizeContentionSweepPhase(phase_idx, batch_wall_us);
-#endif
 			++batch_cnt_;
 			queries_.clear();
 		}
