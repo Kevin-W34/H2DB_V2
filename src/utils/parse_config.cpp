@@ -29,7 +29,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	config.scale_factor = 8;
 	config.num_threads = 8;
 	config.duration_seconds = 10;
-	config.benchmark = TPCC;
+	config.benchmark = YCSB;
 	config.use_gpu = true;
 	config.batch_size = 1024;
 	config.txn_rate = 0.5;

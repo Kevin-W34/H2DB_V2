@@ -344,6 +344,64 @@ private:
 	uint32_t *ycsb_unique_keys_counts_out_filter_h_{nullptr};
 	uint32_t *ycsb_num_unique_out_h_{nullptr};
 
+#ifdef SUBSTREAM_YCSB_BREAKDOWN
+	struct YCSBBatchProfile {
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_batch_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_gpu_exec_launch;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_copy_wait_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_copy_wait_end;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_cpu_assist_start;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_cpu_assist_end;
+		std::chrono::time_point<std::chrono::high_resolution_clock> t_batch_end;
+
+		double detect_total_us{0.0};
+		double flatten_us{0.0};
+		double sort_us{0.0};
+		double rle_us{0.0};
+		double scan_us{0.0};
+		double filter_us{0.0};
+		double gpu_exec_us{0.0};
+		double copy_wait_us{0.0};
+		double cpu_assist_us{0.0};
+		double sync_us{0.0};
+		double total_wall_us{0.0};
+		double gpu_offset_filter_start_us{0.0};
+		double gpu_offset_exec_start_us{0.0};
+
+		uint32_t num_unique{0};
+		uint32_t offloaded_hot_keys{0};
+		uint32_t offloaded_accesses{0};
+
+		bool has_batch_start{false};
+		bool has_gpu_exec_launch{false};
+		bool has_copy_wait{false};
+		bool has_cpu_assist{false};
+		bool has_detect{false};
+		bool has_scan{false};
+		bool has_filter{false};
+		bool has_exec{false};
+		bool cpu_assist_enabled{false};
+		bool overlap_enabled{false};
+	};
+
+	cudaEvent_t ycsb_profile_stage_start_{nullptr};
+	cudaEvent_t ycsb_profile_flatten_end_{nullptr};
+	cudaEvent_t ycsb_profile_sort_end_{nullptr};
+	cudaEvent_t ycsb_profile_rle_end_{nullptr};
+	cudaEvent_t ycsb_profile_scan_end_{nullptr};
+	cudaEvent_t ycsb_profile_filter_start_{nullptr};
+	cudaEvent_t ycsb_profile_filter_end_{nullptr};
+	cudaEvent_t ycsb_profile_exec_start_{nullptr};
+	cudaEvent_t ycsb_profile_exec_end_{nullptr};
+
+	std::vector<YCSBBatchProfile> ycsb_profile_history_;
+	YCSBBatchProfile current_ycsb_profile_;
+
+	void finalize_ycsb_breakdown();
+
+	void print_ycsb_breakdown() const;
+#endif
+
 	inline size_t estimate_common_gpu_bytes() const {
 		size_t bytes = 0;
 		bytes += tbl_district_size_ * sizeof(uint32_t); // order_id
