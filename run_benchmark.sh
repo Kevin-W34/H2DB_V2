@@ -33,8 +33,8 @@ readonly DURATION=10
 readonly OVERHEAD=5
 
 readonly THREAD_LIST=(1 4 8 16 32) # 1 4 8 16 32
-readonly CPU_CC_IDS=()  # 0 3 5
-readonly GPU_CC_IDS=(8) # 7 8 9 11
+readonly CPU_CC_IDS=(0 3 5)  # 0 3 5
+readonly GPU_CC_IDS=(7 8 9 11) # 7 8 9 11
 
 # === 进度统计变量 ===
 TOTAL_TESTS=0

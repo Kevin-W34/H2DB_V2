@@ -37,7 +37,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 	config.txn_dist = 0.9;
 	config.read_ratio = 0.1;
 	config.gpu_device_cnt = 1;
-	config.gpu_device_id[0] = 0;
+	config.gpu_device_id[0] = 4;
 	// 2. 解析命令行参数
 	for (int i = 1; i < argc; ++i) {
 		std::string arg = argv[i];
