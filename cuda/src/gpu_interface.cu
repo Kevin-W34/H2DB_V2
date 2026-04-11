@@ -1,5 +1,8 @@
 #include "gpu_interface.cuh"
 
+#include <cstdlib>
+#include <iostream>
+
 #include "cc_config.h"
 #include "common_gpu.cuh"
 #include "EPICHandle.cuh"
@@ -10,8 +13,34 @@
 #include "SUBStreamHandle.cuh"
 #include "THEOHandle.cuh"
 
+namespace {
+int get_configured_gpu_device_id(const WorkloadConfig &config) {
+	if (config.gpu_device_cnt <= 0) {
+		return 0;
+	}
+	return config.gpu_device_id[0];
+}
+
+void set_cuda_device(const WorkloadConfig &config) {
+	if (!config.use_gpu) {
+		return;
+	}
+
+	const int device_id = get_configured_gpu_device_id(config);
+	int device_count = 0;
+	CUDA_CHECK(cudaGetDeviceCount(&device_count));
+	if (device_id < 0 || device_id >= device_count) {
+		std::cerr << "[GPU] Invalid CUDA device id " << device_id
+		          << ", available device count: " << device_count << std::endl;
+		std::exit(EXIT_FAILURE);
+	}
+	CUDA_CHECK(cudaSetDevice(device_id));
+}
+}
+
 extern "C" {
 void init_gpu_db(const WorkloadConfig &config, void *&gpu_db_handle) {
+	set_cuda_device(config);
 	PrintGpuMemoryUsage();
 	if (config.benchmark == TPCC) {
 		gpu_db_handle = new TPCCGPUDatabase(config);
@@ -23,6 +52,7 @@ void init_gpu_db(const WorkloadConfig &config, void *&gpu_db_handle) {
 }
 
 void clear_gpu_db(const WorkloadConfig &config, void *gpu_db_handle) {
+	set_cuda_device(config);
 	if (config.benchmark == TPCC) {
 		delete static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 	} else if (config.benchmark == YCSB) {
@@ -34,15 +64,18 @@ void clear_gpu_db(const WorkloadConfig &config, void *gpu_db_handle) {
 
 void import_tpcc_db(const WorkloadConfig &config, void *export_data,
                     TPCC_SCHEMA type, void *gpu_db_handle) {
+	set_cuda_device(config);
 	static_cast<TPCCGPUDatabase *>(gpu_db_handle)->import(export_data, type);
 }
 
 void import_ycsb_db(const WorkloadConfig &config, void *export_data,
                     void *gpu_db_handle) {
+	set_cuda_device(config);
 	static_cast<YCSBGPUDatabase *>(gpu_db_handle)->import(export_data);
 }
 
 void init_clast_index(const WorkloadConfig &config, void *gpu_handle) {
+	set_cuda_device(config);
 	if (config.benchmark == TPCC) {
 		static_cast<TPCCGPUDatabase *>(gpu_handle)->init_clast_index();
 	} else if (config.benchmark == YCSB) {
@@ -54,6 +87,7 @@ void init_clast_index(const WorkloadConfig &config, void *gpu_handle) {
 
 void init_gpu(const WorkloadConfig &config, void *&gpu_handle) {
 	if (config.use_gpu) {
+		set_cuda_device(config);
 		if (config.selected_cc == LTPG) {
 			gpu_handle = new LTPGHandle(config);
 		} else if (config.selected_cc == GACCO) {
@@ -74,6 +108,7 @@ void init_gpu(const WorkloadConfig &config, void *&gpu_handle) {
 
 void clear_gpu(const WorkloadConfig &config, void *gpu_handle) {
 	if (config.use_gpu) {
+		set_cuda_device(config);
 		if (config.selected_cc == LTPG) {
 			delete static_cast<LTPGHandle *>(gpu_handle);
 		} else if (config.selected_cc == GACCO) {
@@ -94,6 +129,7 @@ void clear_gpu(const WorkloadConfig &config, void *gpu_handle) {
 
 void print_gpu_stats(const WorkloadConfig &config, void *gpu_handle) {
 	if (config.use_gpu) {
+		set_cuda_device(config);
 		if (config.selected_cc == LTPG) {
 			static_cast<LTPGHandle *>(gpu_handle)->print_stats();
 		} else if (config.selected_cc == GACCO) {
@@ -115,6 +151,7 @@ void print_gpu_stats(const WorkloadConfig &config, void *gpu_handle) {
 void import_tpcc_queries(const WorkloadConfig &config, void *export_queries,
                          TPCC_OP type, void *gpu_handle) {
 	if (config.use_gpu) {
+		set_cuda_device(config);
 		if (config.selected_cc == LTPG) {
 			static_cast<LTPGHandle *>(gpu_handle)->import_tpcc(export_queries, type);
 		} else if (config.selected_cc == GACCO) {
@@ -136,6 +173,7 @@ void import_tpcc_queries(const WorkloadConfig &config, void *export_queries,
 void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
                          void *gpu_handle) {
 	if (config.use_gpu) {
+		set_cuda_device(config);
 		if (config.selected_cc == LTPG) {
 			static_cast<LTPGHandle *>(gpu_handle)->import_ycsb(export_queries);
 		} else if (config.selected_cc == GACCO) {
@@ -157,6 +195,7 @@ void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
 
 void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle) {
 	if (config.use_gpu) {
+		set_cuda_device(config);
 		if (config.selected_cc == LTPG) {
 			static_cast<LTPGHandle *>(gpu_handle)->run(gpu_db_handle);
 		} else if (config.selected_cc == GACCO) {
@@ -178,6 +217,7 @@ void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle
 void get_gpu_results(const WorkloadConfig &config, void *gpu_handle,
                      uint32_t &commit, uint32_t &abort) {
 	if (config.use_gpu) {
+		set_cuda_device(config);
 		if (config.selected_cc == LTPG) {
 			static_cast<LTPGHandle *>(gpu_handle)->get_results(commit, abort);
 		} else if (config.selected_cc == GACCO) {

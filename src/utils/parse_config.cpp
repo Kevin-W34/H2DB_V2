@@ -14,8 +14,9 @@ void print_help() {
 			<< "  --threads <int>         Set number of worker threads (default: 4)" << std::endl
 			<< "  --duration <int>        Set benchmark duration in seconds (default: 10)" << std::endl
 			<< "  --benchmark <int>       Set benchmark TPCC: 0, YCSB, 1 (default: 0)" << std::endl
-			<< "  --use-gpu <0|1>         Enable GPU (default: 0)" << std::endl
-			<< "  --batch-size <int>      Set GPU batch size (default: 1024)" << std::endl
+			<< "  --use-gpu <0|1>         Enable GPU (default: 1)" << std::endl
+			<< "  --gpu-device <int>      Set CUDA device id in [0, n-1] (default: 0)" << std::endl
+			<< "  --batch-size <int>      Set GPU batch size (default: 8192)" << std::endl
 			<< "  --txn-rate <float>      Set transaction rate (default: 0.5)" << std::endl
 			<< "  --txn-dist <float>      Set distribution of transactions (default: 0.5)" << std::endl
 			<< "  --read-ratio <float>    Set read reatio (default: 0.5)" << std::endl
@@ -54,6 +55,11 @@ WorkloadConfig parse_config(int argc, char **argv) {
 			if (i + 1 < argc) config.benchmark = std::stoi(argv[++i]);
 		} else if (arg == "--use-gpu") {
 			if (i + 1 < argc) config.use_gpu = (std::stoi(argv[++i]) != 0);
+		} else if (arg == "--gpu-device") {
+			if (i + 1 < argc) {
+				config.gpu_device_cnt = 1;
+				config.gpu_device_id[0] = std::stoi(argv[++i]);
+			}
 		} else if (arg == "--batch-size") {
 			if (i + 1 < argc) config.batch_size = std::stoi(argv[++i]);
 		} else if (arg == "--txn-rate") {

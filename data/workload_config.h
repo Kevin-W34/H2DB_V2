@@ -69,6 +69,9 @@ inline void print_config(const WorkloadConfig &config) {
 
 	if (config.use_gpu) {
 		std::cout << std::left << std::setw(width) << "GPU Batch Size:" << config.batch_size << std::endl;
+		if (config.gpu_device_cnt > 0) {
+			std::cout << std::left << std::setw(width) << "GPU Device:" << config.gpu_device_id[0] << std::endl;
+		}
 		std::cout << std::left << std::setw(width) << "GPU Device Count:" << config.gpu_device_cnt << std::endl;
 		std::cout << std::left << std::setw(width) << "GPU Device IDs:";
 		for (int i = 0; i < config.gpu_device_cnt; ++i) {
