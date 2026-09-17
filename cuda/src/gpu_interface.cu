@@ -193,6 +193,13 @@ void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
 	}
 }
 
+bool set_substream_acceptance(const WorkloadConfig &config, void *gpu_handle,
+                              const uint8_t *accepted, uint32_t count) {
+	if (!config.use_gpu || config.selected_cc != SUBSTREAM || gpu_handle == nullptr)
+		return false;
+	return static_cast<SUBStreamHandle *>(gpu_handle)->set_acceptance(accepted, count);
+}
+
 void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle) {
 	if (config.use_gpu) {
 		set_cuda_device(config);

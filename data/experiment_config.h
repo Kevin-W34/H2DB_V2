@@ -16,6 +16,15 @@
 #define H2DB_ENABLE_PREFETCH 1
 #endif
 
+// 1: filter CPU/GPU writes by a final per-transaction acceptance array.
+// 0: compile the original SUBStream tuple layout, execution and counters.
+#ifndef H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#define H2DB_SUBSTREAM_ENABLE_ACCEPTANCE 1
+#endif
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE != 0 && H2DB_SUBSTREAM_ENABLE_ACCEPTANCE != 1
+#error "H2DB_SUBSTREAM_ENABLE_ACCEPTANCE must be 0 or 1"
+#endif
+
 #ifndef H2DB_SUBSTREAM_ENABLE_CPU_ASSIST
 #define H2DB_SUBSTREAM_ENABLE_CPU_ASSIST 1
 #endif

@@ -4,6 +4,8 @@
 #define GPU_INTERFACE_CUH
 #include <vector>
 
+#include <cstdint>
+
 #include "tpcc_config.h"
 #include "workload_config.h"
 
@@ -34,6 +36,12 @@ void import_tpcc_queries(const WorkloadConfig &config, void *export_queries,
 
 void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
                          void *gpu_handle);
+
+// Final 0/1 acceptance indexed by batch-local txn_id, consumed by the next run.
+// Copies input; call on the handle owner thread before run_gpu(). False means
+// disabled/unsupported/invalid input; callers must not ignore a false result.
+bool set_substream_acceptance(const WorkloadConfig &config, void *gpu_handle,
+                              const uint8_t *accepted, uint32_t count);
 
 void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle);
 

@@ -58,6 +58,9 @@ struct alignas(16) SUBStream_Result {
 
 struct alignas(16) SUBStream_warehouse_update_tuple {
 	double w_ytd;
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	uint32_t txn_id{0xffffffffu}; // travels with the payload through SortPairs
+#endif
 	__host__ __device__
 	SUBStream_warehouse_update_tuple() : w_ytd(0.0f) {
 	}
@@ -77,6 +80,9 @@ struct alignas(16) SUBStream_warehouse_update_tuple {
 
 struct alignas(16) SUBStream_district_update_tuple {
 	double d_ytd;
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	uint32_t txn_id{0xffffffffu}; // travels with the payload through SortPairs
+#endif
 	__host__ __device__
 	SUBStream_district_update_tuple() : d_ytd(0.0f) {
 	}
@@ -98,6 +104,9 @@ struct alignas(16) SUBStream_customer_update_tuple {
 	double c_balance;
 	double c_ytd_payment;
 	uint64_t c_payment_cnt;
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	uint32_t txn_id{0xffffffffu}; // travels with the payload through SortPairs
+#endif
 	__host__ __device__
 	SUBStream_customer_update_tuple() : c_balance(0.0f), c_ytd_payment(0.0f), c_payment_cnt(0) {
 	}
@@ -122,6 +131,9 @@ struct alignas(16) SUBStream_stock_update_tuple {
 	uint64_t s_ytd;
 	uint64_t s_order_cnt;
 	uint64_t s_remote_cnt;
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	uint32_t txn_id{0xffffffffu}; // travels with the payload through SortPairs
+#endif
 	// 构造函数
 	__host__ __device__
 	SUBStream_stock_update_tuple() : s_qty(0), s_ytd(0.0f), s_order_cnt(0), s_remote_cnt(0) {
@@ -176,8 +188,20 @@ public:
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
 
+	// Copies final 0/1 decisions for the next run only. Call on the handle's
+	// owning thread before run(); never mutate decisions during execution.
+	// Returns false for invalid input or when acceptance is compiled out.
+	bool set_acceptance(const uint8_t *accepted, uint32_t count);
+
 private:
 	WorkloadConfig config_;
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	uint8_t *acceptance_h_{nullptr}; // pinned, frozen until run() completes
+	uint8_t *acceptance_d_{nullptr};
+	cudaEvent_t acceptance_ready_{nullptr};
+	std::vector<uint8_t> next_acceptance_;
+	void prepare_acceptance();
+#endif
 	cudaStream_t copy_stream_;
 	cudaStream_t exec_stream_;
 
@@ -404,6 +428,9 @@ private:
 
 	inline size_t estimate_common_gpu_bytes() const {
 		size_t bytes = 0;
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+		bytes += batch_size_ * sizeof(uint8_t); // acceptance_d_
+#endif
 		bytes += tbl_district_size_ * sizeof(uint32_t); // order_id
 		bytes += tbl_district_size_ * sizeof(uint32_t); // neworder_id
 		bytes += tbl_district_size_ * sizeof(uint32_t); // history_id
@@ -841,7 +868,11 @@ __global__ void SUBStream_execute_warehouse_kernel(
 	uint32_t *counts,
 	uint32_t *offsets,
 	SUBStream_warehouse_update_tuple *sorted_vals,
-	WAREHOUSE_Table *warehouse_table);
+	WAREHOUSE_Table *warehouse_table
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	, const uint8_t *acceptance
+#endif
+);
 
 __global__ void SUBStream_execute_district_kernel(
 	uint32_t *num_unique,
@@ -849,7 +880,11 @@ __global__ void SUBStream_execute_district_kernel(
 	uint32_t *counts,
 	uint32_t *offsets,
 	SUBStream_district_update_tuple *sorted_vals,
-	DISTRICT_Table *district_table);
+	DISTRICT_Table *district_table
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	, const uint8_t *acceptance
+#endif
+);
 
 __global__ void SUBStream_execute_customer_kernel(
 	uint32_t *num_unique,
@@ -857,7 +892,11 @@ __global__ void SUBStream_execute_customer_kernel(
 	uint32_t *counts,
 	uint32_t *offsets,
 	SUBStream_customer_update_tuple *sorted_vals,
-	CUSTOMER_Table *customer_table);
+	CUSTOMER_Table *customer_table
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	, const uint8_t *acceptance
+#endif
+);
 
 __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *num_unique,
@@ -865,7 +904,11 @@ __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *counts,
 	uint32_t *offsets,
 	SUBStream_stock_update_tuple *sorted_vals,
-	STOCK_Table *stock_table);
+	STOCK_Table *stock_table
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	, const uint8_t *acceptance
+#endif
+);
 
 __global__ void mask_ycsb_popular_key_kernel(
 	uint32_t *num_unique,
@@ -889,6 +932,10 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	uint32_t *counts_filter,
 	uint32_t *offsets,
 	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
-	YCSB_Table *ycsb_table);
+	YCSB_Table *ycsb_table
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+	, const uint8_t *acceptance
+#endif
+);
 
 #endif //SUBSTREAMHANDLE_CUH
