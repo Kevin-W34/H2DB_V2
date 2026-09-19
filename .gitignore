@@ -1,13 +1,3 @@
 results
 docs
 scripts
-
-# Keep the standalone batch timeline experiment runner reviewable.
-!scripts/
-scripts/*
-!scripts/run_ycsb_timeline.py
-!scripts/plot_ycsb_timeline_matrix.py
-!scripts/README_YCSB_TIMELINE.md
-!scripts/tests/
-scripts/tests/*
-!scripts/tests/test_run_ycsb_timeline.py
