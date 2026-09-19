@@ -176,6 +176,16 @@ protected:
 	}
 
 	void CalculateAndReportStats() override {
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+		if (config_.selected_cc == SUBSTREAM) {
+			std::vector<const YCSBBatchTimelineRecord *> timeline;
+			for (const auto &worker: workers_) {
+				const auto &records = static_cast<const YCSBGpuWorker<HeaderPolicy> &>(*worker).BatchTimeline();
+				for (const auto &record: records) timeline.push_back(&record);
+			}
+			ExportYCSBBatchTimeline(std::move(timeline), config_);
+		}
+#endif
 		// 简单的统计输出
 		std::cout << "--- YCSB Statistics ---" << std::endl;
 		// 遍历 workers_ 收集 stats_

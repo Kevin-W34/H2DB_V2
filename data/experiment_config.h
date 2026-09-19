@@ -41,6 +41,15 @@
 // #define H2DB_SUBSTREAM_ENABLE_YCSB_BREAKDOWN 1
 #endif
 
+// Record every completed SUBStream YCSB batch; export after workers join.
+// Independent of shard migration, hotspot shifting and aggregate statistics.
+#ifndef H2DB_YCSB_ENABLE_BATCH_TIMELINE
+#define H2DB_YCSB_ENABLE_BATCH_TIMELINE 0
+#endif
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE != 0 && H2DB_YCSB_ENABLE_BATCH_TIMELINE != 1
+#error "H2DB_YCSB_ENABLE_BATCH_TIMELINE must be 0 or 1"
+#endif
+
 #ifndef H2DB_YCSB_ENABLE_HOTSPOT
 #define H2DB_YCSB_ENABLE_HOTSPOT 0
 #endif

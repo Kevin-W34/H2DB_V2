@@ -10,6 +10,9 @@
 
 #include "cc_factory.h"
 #include "experiment_config.h"
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+#include "ycsb_batch_timeline.h"
+#endif
 #include "worker.h"
 #include "ycsb_database.h"
 #include "ycsb_query.h"
@@ -251,6 +254,9 @@ inline static std::mutex glb_ycsb_running_mtx;
 template<typename HeaderPolicy>
 class YCSBGpuWorker : public Worker {
 public:
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+	const std::vector<YCSBBatchTimelineRecord> &BatchTimeline() const { return batch_timeline_; }
+#endif
 	YCSBGpuWorker(uint32_t id, Workload *wl, Database *db, ScrambledZipfianGenerator *zipf_gen)
 		: Worker(id, wl, db),
 		  zipf_gen_(zipf_gen),
@@ -305,6 +311,12 @@ protected:
 #if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
 	std::array<std::unique_ptr<ScrambledZipfianGenerator>, kYCSBContentionSweepPhases.size()> sweep_zipf_gens_{};
 	std::array<YCSBContentionSweepPhaseStats, kYCSBContentionSweepPhases.size()> sweep_phase_stats_{};
+#endif
+
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+	// Ordinary allocator: records must survive ResetMemoryPool().
+	std::vector<YCSBBatchTimelineRecord> batch_timeline_;
+	double timeline_lock_wait_us_{0};
 #endif
 
 	uint32_t batch_size_{0};
@@ -385,7 +397,13 @@ protected:
 #endif
 
 	void RunBenchmark() override {
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+		const bool trace = workload_->GetConfig().selected_cc == SUBSTREAM;
+#endif
 		while (running_.load(std::memory_order_acquire)) {
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+			const auto timeline_start = trace ? YCSBTimelineClock::now() : YCSBTimelineClock::time_point{};
+#endif
 			// 1. 事务开始前重置内存池
 			ResetMemoryPool();
 			queries_.reserve(batch_size_);
@@ -404,8 +422,33 @@ protected:
 			RecordContentionSweepStats(queries_.data(), queries_.size());
 #endif
 			auto flag = std::chrono::high_resolution_clock::now();
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+			const auto timeline_exec = trace ? YCSBTimelineClock::now() : YCSBTimelineClock::time_point{};
+#endif
 			RunTxnOnGPU();
 			auto stop = std::chrono::high_resolution_clock::now();
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+			const auto timeline_end = trace ? YCSBTimelineClock::now() : YCSBTimelineClock::time_point{};
+			if (trace) {
+				uint64_t shift_phase = 0, key_offset = 0;
+				bool hotspot_switch = false;
+#if H2DB_YCSB_MIGRATION_SHIFT_WORKLOAD
+				shift_phase = batch_cnt_ / H2DB_YCSB_MIGRATION_BATCHES_PER_PHASE;
+				const auto table_size = GetYCSBTableSize(workload_);
+				const auto step = H2DB_YCSB_MIGRATION_STEP_SHARDS * H2DB_YCSB_MIGRATION_SHARD_ROWS % table_size;
+				key_offset = ((shift_phase % table_size) * step) % table_size;
+				hotspot_switch = batch_cnt_ > 0 && step != 0 &&
+					batch_cnt_ % H2DB_YCSB_MIGRATION_BATCHES_PER_PHASE == 0;
+#endif
+				int contention_phase = -1;
+#if H2DB_YCSB_ENABLE_CONTENTION_SWEEP && !H2DB_YCSB_ENABLE_HOTSPOT
+				if (EnableContentionSweep()) contention_phase = static_cast<int>(phase_idx);
+#endif
+				batch_timeline_.push_back({GetThreadId(), batch_cnt_, shift_phase, key_offset,
+					hotspot_switch, contention_phase, commit_cnt_, abort_cnt_,
+					timeline_start, timeline_exec, timeline_end, timeline_lock_wait_us_});
+			}
+#endif
 			stats_.gen_time += std::chrono::duration_cast<std::chrono::nanoseconds>(flag - start).count();
 			stats_.exec_time += std::chrono::duration_cast<std::chrono::microseconds>(stop - flag).count();
 			const uint64_t batch_wall_us =
@@ -495,7 +538,14 @@ protected:
 		// Only run_gpu may reconcile ownership and migrate the shared database.
 		// The prefetched batch target remains valid even if another worker runs first.
 		{
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+			const bool trace = workload_->GetConfig().selected_cc == SUBSTREAM;
+			const auto wait_start = trace ? YCSBTimelineClock::now() : YCSBTimelineClock::time_point{};
+#endif
 			std::lock_guard lock(glb_ycsb_running_mtx);
+#if H2DB_YCSB_ENABLE_BATCH_TIMELINE
+			if (trace) timeline_lock_wait_us_ = YCSBTimelineMicros(YCSBTimelineClock::now() - wait_start);
+#endif
 #ifndef ENABLE_PREFETCH
 			import_ycsb_queries(workload_->GetConfig(), queries_.data(), gpu_handle_);
 #endif
