@@ -82,7 +82,56 @@
 #endif
 
 #ifndef H2DB_SUBSTREAM_POPULAR_KEY_THRESHOLD
-#define H2DB_SUBSTREAM_POPULAR_KEY_THRESHOLD 8
+#define H2DB_SUBSTREAM_POPULAR_KEY_THRESHOLD 32
+#endif
+
+// Entire SUBStream YCSB shard migration experiment (0 preserves legacy paths).
+#ifndef H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+#define H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT 1
+#endif
+#ifndef H2DB_YCSB_MIGRATION_SCRAMBLE_KEYS
+#define H2DB_YCSB_MIGRATION_SCRAMBLE_KEYS 0
+#endif
+#ifndef H2DB_YCSB_MIGRATION_BATCHES_PER_PHASE
+#define H2DB_YCSB_MIGRATION_BATCHES_PER_PHASE 256
+#endif
+#ifndef H2DB_YCSB_MIGRATION_STEP_SHARDS
+#define H2DB_YCSB_MIGRATION_STEP_SHARDS 1
+#endif
+#ifndef H2DB_YCSB_MIGRATION_ACCESS_THRESHOLD
+// Per-key UPDATE frequency in one batch; READs never contribute to hotness.
+// Any key strictly above this makes its whole shard hot.
+#define H2DB_YCSB_MIGRATION_ACCESS_THRESHOLD H2DB_SUBSTREAM_POPULAR_KEY_THRESHOLD
+#endif
+#ifndef H2DB_YCSB_MIGRATION_FULL_ROWS
+// 0: mirror txn_id from accepted results; migrate only mutable shard state.
+// 1: copy complete rows, including externally modified payload fields.
+#define H2DB_YCSB_MIGRATION_FULL_ROWS 0
+#endif
+#ifndef H2DB_YCSB_MIGRATION_LOG
+#define H2DB_YCSB_MIGRATION_LOG 0
+#endif
+#ifndef H2DB_YCSB_MIGRATION_SHIFT_WORKLOAD
+#define H2DB_YCSB_MIGRATION_SHIFT_WORKLOAD 0
+#endif
+// Fixed decimal 1k rows, including a possibly shorter final shard.
+#define H2DB_YCSB_MIGRATION_SHARD_ROWS 1000ULL
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT != 0 && H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT != 1
+#error "H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT must be 0 or 1"
+#endif
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+#if !H2DB_SUBSTREAM_ENABLE_CPU_ASSIST
+#error "YCSB shard migration requires CPU assist"
+#endif
+#if H2DB_YCSB_MIGRATION_BATCHES_PER_PHASE <= 0 || H2DB_YCSB_MIGRATION_STEP_SHARDS < 0 || H2DB_YCSB_MIGRATION_ACCESS_THRESHOLD < 0
+#error "Invalid YCSB migration parameters"
+#endif
+#if (H2DB_YCSB_MIGRATION_FULL_ROWS != 0 && H2DB_YCSB_MIGRATION_FULL_ROWS != 1) || (H2DB_YCSB_MIGRATION_SHIFT_WORKLOAD != 0 && H2DB_YCSB_MIGRATION_SHIFT_WORKLOAD != 1)
+#error "YCSB migration mode switches must be 0 or 1"
+#endif
+#if H2DB_YCSB_MIGRATION_SCRAMBLE_KEYS != 0 && H2DB_YCSB_MIGRATION_SCRAMBLE_KEYS != 1
+#error "H2DB_YCSB_MIGRATION_SCRAMBLE_KEYS must be 0 or 1"
+#endif
 #endif
 
 // =========================================================

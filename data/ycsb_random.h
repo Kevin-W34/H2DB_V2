@@ -268,6 +268,13 @@ public:
 		return base_ + hashed % items_;
 	}
 
+	// Experiment-only caller chooses scrambling and a circular spatial shift.
+	uint64_t NextShifted(YCSBRandom &rng, uint64_t offset, bool scramble) {
+		uint64_t rank = gen_.Next(rng);
+		uint64_t key = scramble ? FNVHash64(rank) % items_ : rank - base_;
+		return base_ + (key + offset % items_) % items_;
+	}
+
 private:
 	uint64_t base_;
 	uint64_t items_;

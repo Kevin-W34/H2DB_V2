@@ -159,6 +159,10 @@ struct alignas(16) SUBStream_stock_update_tuple {
 
 struct alignas(16) SUBStream_ycsb_update_tuple {
 	uint32_t txn_id;
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	// Uses existing alignment padding; all requests remain in the sorted stream.
+	uint32_t is_update{0};
+#endif
 
 	// 构造函数
 	__host__ __device__
@@ -225,6 +229,21 @@ private:
 	size_t tbl_stock_size_{0};
 	size_t tbl_item_size_{0};
 	size_t tbl_ycsb_size{0};
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	uint32_t *ycsb_shard_target_{nullptr}; // batch-local destination, not a transfer list
+	uint32_t *ycsb_shard_target_d_{nullptr};
+	size_t ycsb_shard_count_{0};
+	YCSB_Table *ycsb_migration_staging_{nullptr}; // bounded 16-shard transfer window
+	cudaStream_t ycsb_migration_stream_{nullptr};
+#if !H2DB_YCSB_MIGRATION_FULL_ROWS
+	uint32_t *ycsb_migration_ids_h_{nullptr}, *ycsb_migration_ids_d_{nullptr};
+	uint32_t *ycsb_migration_values_h_{nullptr}, *ycsb_migration_values_d_{nullptr};
+#endif
+	// Import phase: no shared database/owner dependency.
+	void plan_ycsb_shard_targets();
+	// Run phase: resolve current owner and transfer under the caller's execution lock.
+	void apply_ycsb_shard_migration(YCSBGPUDatabase *db);
+#endif
 
 	uint32_t batch_cnt_{0};
 	uint32_t commit_cnt_{0};
@@ -514,6 +533,12 @@ private:
 
 	inline size_t estimate_ycsb_controller_gpu_bytes() const {
 		size_t bytes = 0;
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+		bytes += ycsb_shard_count_ * sizeof(uint32_t);
+#if !H2DB_YCSB_MIGRATION_FULL_ROWS
+		bytes += ycsb_shard_count_ * (1 + H2DB_YCSB_MIGRATION_SHARD_ROWS) * sizeof(uint32_t);
+#endif
+#endif
 		bytes += batch_size_ * sizeof(YCSB_query);
 		bytes += batch_size_ * sizeof(SUBStream_ycsb_result);
 

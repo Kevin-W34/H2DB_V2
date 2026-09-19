@@ -34,6 +34,9 @@ void print_gpu_stats(const WorkloadConfig &config, void *gpu_handle);
 void import_tpcc_queries(const WorkloadConfig &config, void *export_queries,
                          TPCC_OP type, void *gpu_handle);
 
+// SUBStream: queues batch-local frequency analysis and destination planning.
+// Does not migrate rows or change shared ownership. One pending batch per handle;
+// keep query storage valid and do not reuse the handle until run_gpu() completes.
 void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
                          void *gpu_handle);
 
@@ -43,6 +46,8 @@ void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
 bool set_substream_acceptance(const WorkloadConfig &config, void *gpu_handle,
                               const uint8_t *accepted, uint32_t count);
 
+// SUBStream YCSB: caller must serialize runs on a shared database. Reconcile
+// planned destinations with the latest owner and migrate only inside this call.
 void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle);
 
 void get_gpu_results(const WorkloadConfig &config, void *gpu_handle,

@@ -318,7 +318,8 @@ protected:
 
 #if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
 	bool EnableContentionSweep() const {
-		return workload_->GetConfig().selected_cc == SUBSTREAM;
+		return workload_->GetConfig().selected_cc == SUBSTREAM &&
+		       !H2DB_YCSB_MIGRATION_SHIFT_WORKLOAD;
 	}
 
 	size_t GetContentionSweepPhaseIndex() const {
@@ -453,7 +454,18 @@ protected:
 #endif
 
 		while (unique_keys.size() < YCSB_REQ_PER_TXN) {
-			auto key = NextYCSBRequestKey(rng_, active_zipf_gen, table_size);
+			uint64_t key;
+#if H2DB_YCSB_MIGRATION_SHIFT_WORKLOAD
+			if (config.selected_cc == SUBSTREAM) {
+				const uint64_t phase = batch_cnt_ / H2DB_YCSB_MIGRATION_BATCHES_PER_PHASE;
+				const uint64_t offset = ((phase % table_size) *
+					(H2DB_YCSB_MIGRATION_STEP_SHARDS * H2DB_YCSB_MIGRATION_SHARD_ROWS % table_size)) % table_size;
+				key = zipf_gen_->NextShifted(rng_, offset, H2DB_YCSB_MIGRATION_SCRAMBLE_KEYS != 0);
+			} else
+#endif
+			{
+				key = NextYCSBRequestKey(rng_, active_zipf_gen, table_size);
+			}
 			unique_keys.insert(key); // 使用 set 自动去重
 		}
 
@@ -480,7 +492,8 @@ protected:
 #ifdef ENABLE_PREFETCH
 		import_ycsb_queries(workload_->GetConfig(), queries_.data(), gpu_handle_);
 #endif
-		// 锁
+		// Only run_gpu may reconcile ownership and migrate the shared database.
+		// The prefetched batch target remains valid even if another worker runs first.
 		{
 			std::lock_guard lock(glb_ycsb_running_mtx);
 #ifndef ENABLE_PREFETCH

@@ -48,6 +48,45 @@ inline uint32_t default_cpu_worker_count()
 }
 } // namespace
 
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+// Payload columns are immutable in the committed SUBStream YCSB executor.
+// The CPU mirrors accepted txn_id results; only returning CPU shards need H2D.
+__global__ void restore_ycsb_shard_versions(YCSB_Table *table, size_t rows,
+    const uint32_t *shards, const uint32_t *versions, size_t count)
+{
+    const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count * H2DB_YCSB_MIGRATION_SHARD_ROWS) return;
+    const size_t key = shards[i / H2DB_YCSB_MIGRATION_SHARD_ROWS] * H2DB_YCSB_MIGRATION_SHARD_ROWS
+        + i % H2DB_YCSB_MIGRATION_SHARD_ROWS;
+    if (key < rows) table[key].txn_id = versions[i];
+}
+__global__ void classify_ycsb_shards(const uint32_t *num_unique,
+    const uint32_t *keys, const uint32_t *counts, const uint32_t *offsets,
+    const SUBStream_ycsb_update_tuple *requests, uint32_t *target)
+{
+    const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= *num_unique || counts[i] <= H2DB_YCSB_MIGRATION_ACCESS_THRESHOLD) return;
+    // RLE counts still include READs for offsets and execution. Only UPDATEs
+    // contribute to hotness; stop once the strict threshold decision is known.
+    uint32_t updates = 0;
+    const uint32_t begin = offsets[i];
+    for (uint32_t j = 0; j < counts[i]; ++j) {
+        updates += requests[begin + j].is_update;
+        if (updates > H2DB_YCSB_MIGRATION_ACCESS_THRESHOLD) {
+            atomicExch(target + keys[i] / H2DB_YCSB_MIGRATION_SHARD_ROWS, 1u);
+            break;
+        }
+    }
+}
+__global__ void mask_ycsb_shard_kernel(const uint32_t *num_unique,
+    const uint32_t *keys, uint32_t *filter, const uint32_t *owner)
+{
+    const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < *num_unique)
+        filter[i] = owner[keys[i] / H2DB_YCSB_MIGRATION_SHARD_ROWS] ? 0u : 0xffffffffu;
+}
+#endif
+
 SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 	: config_(config), batch_size_(config.batch_size),
 	  neworder_size_(config.batch_size * config.txn_rate),
@@ -269,6 +308,23 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 
 		ycsb_results_h_ = new SUBStream_ycsb_result[batch_size_];
 		CUDA_CHECK(cudaStreamCreate(&ycsb_stream_));
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+		const size_t shards = (tbl_ycsb_size + H2DB_YCSB_MIGRATION_SHARD_ROWS - 1) / H2DB_YCSB_MIGRATION_SHARD_ROWS;
+		ycsb_shard_count_ = shards;
+		CUDA_CHECK(cudaMallocHost(&ycsb_shard_target_, shards * sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&ycsb_shard_target_d_, shards * sizeof(uint32_t)));
+#if H2DB_YCSB_MIGRATION_FULL_ROWS
+		CUDA_CHECK(cudaMallocHost(&ycsb_migration_staging_,
+			16 * H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(YCSB_Table)));
+#else
+		CUDA_CHECK(cudaMallocHost(&ycsb_migration_ids_h_, shards * sizeof(uint32_t)));
+		CUDA_CHECK(cudaMalloc(&ycsb_migration_ids_d_, shards * sizeof(uint32_t)));
+		const size_t state_bytes = shards * H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(uint32_t);
+		CUDA_CHECK(cudaMallocHost(&ycsb_migration_values_h_, state_bytes));
+		CUDA_CHECK(cudaMalloc(&ycsb_migration_values_d_, state_bytes));
+#endif
+		CUDA_CHECK(cudaStreamCreateWithFlags(&ycsb_migration_stream_, cudaStreamNonBlocking));
+#endif
 
 		CUDA_CHECK(cudaMalloc(&ycsb_update_keys_d_, batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_update_keys_d_sorted_, batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t)));
@@ -458,6 +514,20 @@ SUBStreamHandle::~SUBStreamHandle()
 		delete[] ycsb_results_h_;
 
 		CUDA_CHECK(cudaStreamDestroy(ycsb_stream_));
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+		CUDA_CHECK(cudaStreamSynchronize(ycsb_migration_stream_));
+		CUDA_CHECK(cudaStreamDestroy(ycsb_migration_stream_));
+#if H2DB_YCSB_MIGRATION_FULL_ROWS
+		CUDA_CHECK(cudaFreeHost(ycsb_migration_staging_));
+#else
+		CUDA_CHECK(cudaFreeHost(ycsb_migration_ids_h_));
+		CUDA_CHECK(cudaFree(ycsb_migration_ids_d_));
+		CUDA_CHECK(cudaFreeHost(ycsb_migration_values_h_));
+		CUDA_CHECK(cudaFree(ycsb_migration_values_d_));
+#endif
+		CUDA_CHECK(cudaFree(ycsb_shard_target_d_));
+		CUDA_CHECK(cudaFreeHost(ycsb_shard_target_));
+#endif
 
 		CUDA_CHECK(cudaFree(ycsb_update_keys_d_));
 		CUDA_CHECK(cudaFree(ycsb_update_keys_d_sorted_));
@@ -551,6 +621,7 @@ void SUBStreamHandle::import_ycsb(void *export_queries)
 	current_ycsb_profile_.t_batch_start = std::chrono::high_resolution_clock::now();
 	current_ycsb_profile_.has_batch_start = true;
 #endif
+	// Batch-local analysis and target planning only; no database state is touched.
 	detect_ycsb();
 #endif
 
@@ -884,7 +955,11 @@ void SUBStreamHandle::run(void *gpu_db_handle)
 	else if (config_.benchmark == YCSB)
 	{
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+		apply_ycsb_shard_migration(ycsb_db);
+#else
 		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
+#endif
 		ycsb_async_gpu_process(ycsb_db);
 	}
 	else
@@ -1530,16 +1605,33 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 	{
 		auto filter_count = ycsb_unique_keys_counts_out_filter_h_[i];
 		auto real_count = ycsb_unique_keys_counts_out_h_[i];
+#if !H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT || H2DB_YCSB_MIGRATION_FULL_ROWS
 		if (filter_count != 0)
 		{
 			offset += real_count;
 			continue;
 		}
+#endif
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
-		++offloaded_hot_keys;
-		offloaded_accesses += real_count;
+		if (filter_count == 0) {
+			++offloaded_hot_keys;
+			offloaded_accesses += real_count;
+		}
 #endif
 		auto key = ycsb_unique_keys_out_h_[i];
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
+		// Stable radix sort preserves the original request/transaction order.
+		// Only the final accepted result is observable in the committed executor.
+		for (uint32_t j = real_count; j > 0; --j) {
+			const auto txn_id = ycsb_update_results_h_sorted_[offset + j - 1].txn_id;
+#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+			if (!acceptance_h_[txn_id]) continue;
+#endif
+			ycsb_db->record_shard_version(key, txn_id);
+			break;
+		}
+		offset += real_count;
+#else
 		for (auto j = 0; j < real_count; ++j)
 		{
 			auto txn_id = ycsb_update_results_h_sorted_[offset++].txn_id;
@@ -1548,6 +1640,7 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 #endif
 			ycsb_db->get_ycsb_cpu()[key].txn_id = txn_id;
 		}
+#endif
 	}
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	current_ycsb_profile_.t_cpu_assist_end = std::chrono::high_resolution_clock::now();
@@ -1711,6 +1804,97 @@ void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db)
 #endif
 }
 
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+// Import phase: depends only on this handle's batch, never on shared ownership.
+// Queue target classification and metadata copy without waiting for execution rights.
+void SUBStreamHandle::plan_ycsb_shard_targets()
+{
+	CUDA_CHECK(cudaMemsetAsync(ycsb_shard_target_d_, 0, ycsb_shard_count_ * sizeof(uint32_t), ycsb_stream_));
+	classify_ycsb_shards<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256, 256, 0, ycsb_stream_>>>(
+		ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_, ycsb_unique_keys_counts_out_d_,
+		ycsb_offsets_d_, ycsb_update_results_d_sorted_, ycsb_shard_target_d_);
+	CUDA_CHECK(cudaGetLastError());
+	CUDA_CHECK(cudaMemcpyAsync(ycsb_shard_target_, ycsb_shard_target_d_,
+		ycsb_shard_count_ * sizeof(uint32_t), cudaMemcpyDeviceToHost, ycsb_stream_));
+	mask_ycsb_shard_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256, 256, 0, ycsb_stream_>>>(
+		ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
+		ycsb_unique_keys_counts_out_filter_d_, ycsb_shard_target_d_);
+	CUDA_CHECK(cudaGetLastError());
+}
+
+void SUBStreamHandle::apply_ycsb_shard_migration(YCSBGPUDatabase *db)
+{
+	// Run phase: the caller holds the shared database execution lock.
+	// Resolve transfer directions from the latest owner, not an import-time snapshot.
+	// Import only queued the analysis; wait for its target metadata before using it.
+	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
+#if H2DB_YCSB_MIGRATION_FULL_ROWS
+	struct Transfer { size_t first, rows, slot; bool to_cpu; };
+	std::vector<Transfer> transfers;
+	transfers.reserve(16);
+	auto flush = [&] {
+		if (transfers.empty()) return;
+		CUDA_CHECK(cudaStreamSynchronize(ycsb_migration_stream_));
+		for (const auto &t : transfers)
+			if (t.to_cpu)
+				std::memcpy(db->get_ycsb_cpu() + t.first, ycsb_migration_staging_ + t.slot,
+					t.rows * sizeof(YCSB_Table));
+		transfers.clear();
+	};
+	for (size_t shard = 0; shard < ycsb_shard_count_; ++shard) {
+		if (db->shard_owner[shard] == ycsb_shard_target_[shard]) continue;
+		const size_t first = shard * H2DB_YCSB_MIGRATION_SHARD_ROWS;
+		const size_t rows = std::min<size_t>(H2DB_YCSB_MIGRATION_SHARD_ROWS, tbl_ycsb_size - first);
+		const size_t slot = transfers.size() * H2DB_YCSB_MIGRATION_SHARD_ROWS;
+		const bool to_cpu = ycsb_shard_target_[shard] != 0;
+		if (to_cpu) {
+			CUDA_CHECK(cudaMemcpyAsync(ycsb_migration_staging_ + slot, db->get_ycsb() + first,
+				rows * sizeof(YCSB_Table), cudaMemcpyDeviceToHost, ycsb_migration_stream_));
+		} else {
+			std::memcpy(ycsb_migration_staging_ + slot, db->get_ycsb_cpu() + first, rows * sizeof(YCSB_Table));
+			CUDA_CHECK(cudaMemcpyAsync(db->get_ycsb() + first, ycsb_migration_staging_ + slot,
+				rows * sizeof(YCSB_Table), cudaMemcpyHostToDevice, ycsb_migration_stream_));
+		}
+		transfers.push_back({first, rows, slot, to_cpu});
+		if (transfers.size() == 16) flush();
+	}
+	flush();
+#else
+	size_t moved = 0;
+	for (size_t shard = 0; shard < ycsb_shard_count_; ++shard) {
+		if (!db->shard_owner[shard] || ycsb_shard_target_[shard]) continue;
+		ycsb_migration_ids_h_[moved] = shard;
+		const size_t first = shard * H2DB_YCSB_MIGRATION_SHARD_ROWS;
+		const size_t rows = std::min<size_t>(H2DB_YCSB_MIGRATION_SHARD_ROWS, tbl_ycsb_size - first);
+		std::memcpy(ycsb_migration_values_h_ + moved * H2DB_YCSB_MIGRATION_SHARD_ROWS,
+			db->shard_versions.data() + first, rows * sizeof(uint32_t));
+		++moved;
+	}
+	if (moved) {
+		CUDA_CHECK(cudaMemcpyAsync(ycsb_migration_ids_d_, ycsb_migration_ids_h_,
+			moved * sizeof(uint32_t), cudaMemcpyHostToDevice, ycsb_stream_));
+		CUDA_CHECK(cudaMemcpyAsync(ycsb_migration_values_d_, ycsb_migration_values_h_,
+			moved * H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(uint32_t), cudaMemcpyHostToDevice, ycsb_stream_));
+		restore_ycsb_shard_versions<<<(moved * H2DB_YCSB_MIGRATION_SHARD_ROWS + 255) / 256, 256, 0, ycsb_stream_>>>(
+			db->get_ycsb(), tbl_ycsb_size, ycsb_migration_ids_d_, ycsb_migration_values_d_, moved);
+		CUDA_CHECK(cudaGetLastError());
+	}
+#endif
+#if H2DB_YCSB_MIGRATION_LOG
+	size_t changed = 0, cpu_shards = 0;
+	for (size_t shard = 0; shard < ycsb_shard_count_; ++shard) {
+		changed += db->shard_owner[shard] != ycsb_shard_target_[shard];
+		cpu_shards += ycsb_shard_target_[shard] != 0;
+	}
+	std::cout << "[YCSB-MIGRATION] batch=" << batch_cnt_ << " changed_shards=" << changed
+		<< " cpu_shards=" << cpu_shards << " full_rows=" << H2DB_YCSB_MIGRATION_FULL_ROWS << '\n';
+#endif
+	// Compact restoration is queued on the execution stream; the caller completes
+	// that stream before releasing the shared workload mutex.
+	std::copy_n(ycsb_shard_target_, ycsb_shard_count_, db->shard_owner.begin());
+}
+#endif
+
 void SUBStreamHandle::detect_ycsb()
 {
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
@@ -1749,13 +1933,23 @@ void SUBStreamHandle::detect_ycsb()
 	CUDA_CHECK(cudaMemcpyAsync(ycsb_num_unique_out_h_, ycsb_num_unique_out_d_,
 							   sizeof(uint32_t), cudaMemcpyDeviceToHost, ycsb_stream_));
 
+	// Both CPU-assist policies need offsets into the sorted READ+UPDATE records.
+	CUDA_CHECK(cub::DeviceScan::ExclusiveSum(ycsb_scan_temp_storage_, ycsb_scan_temp_storage_bytes_,
+		ycsb_unique_keys_counts_out_d_, ycsb_offsets_d_,
+		batch_size_ * YCSB_REQ_PER_TXN, ycsb_stream_));
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
+	CUDA_CHECK(cudaEventRecord(ycsb_profile_scan_end_, ycsb_stream_));
+	current_ycsb_profile_.has_scan = true;
 	CUDA_CHECK(cudaEventRecord(ycsb_profile_filter_start_, ycsb_stream_));
 #endif
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	plan_ycsb_shard_targets();
+#else
 	mask_ycsb_popular_key_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256, 256, 0, ycsb_stream_>>>(
 		ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
 		ycsb_unique_keys_counts_out_d_, ycsb_unique_keys_counts_out_filter_d_,
 		popular_ycsb_threshold);
+#endif
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	CUDA_CHECK(cudaEventRecord(ycsb_profile_filter_end_, ycsb_stream_));
 #endif
@@ -2380,6 +2574,9 @@ __global__ void flatten_ycsb_updates_kernel(
 
 	out_keys[idx] = req.key;
 	out_vals[idx].txn_id = txn_id;
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	out_vals[idx].is_update = req.op == YCSB_OP::UPDATE ? 1u : 0u;
+#endif
 }
 
 __global__ void SUBStream_execute_ycsb_kernel(

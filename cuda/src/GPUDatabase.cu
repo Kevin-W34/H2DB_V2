@@ -217,6 +217,9 @@ YCSBGPUDatabase::YCSBGPUDatabase(const WorkloadConfig &config)
 	: tbl_ycsb_size_(config.scale_factor * YCSB_SF_UNIT_SIZE) {
 	CUDA_CHECK(cudaMalloc(&tbl_ycsb_d_, tbl_ycsb_size_ * sizeof(YCSB_Table)));
 	tbl_ycsb_ = new YCSB_Table[tbl_ycsb_size_];
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	shard_owner.resize((tbl_ycsb_size_ + H2DB_YCSB_MIGRATION_SHARD_ROWS - 1) / H2DB_YCSB_MIGRATION_SHARD_ROWS, 0);
+#endif
 }
 
 YCSBGPUDatabase::~YCSBGPUDatabase() {
@@ -225,6 +228,15 @@ YCSBGPUDatabase::~YCSBGPUDatabase() {
 }
 
 void YCSBGPUDatabase::import(const void *export_data) {
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	std::fill(shard_owner.begin(), shard_owner.end(), 0);
+#if !H2DB_YCSB_MIGRATION_FULL_ROWS
+	shard_versions.resize(tbl_ycsb_size_);
+	const auto *rows = static_cast<const YCSB_Table *>(export_data);
+	for (size_t i = 0; i < tbl_ycsb_size_; ++i) shard_versions[i] = rows[i].txn_id;
+	cpu_rows_stale = false;
+#endif
+#endif
 	std::memcpy(tbl_ycsb_, export_data, tbl_ycsb_size_ * sizeof(YCSB_Table));
 	CUDA_CHECK(cudaMemcpy(tbl_ycsb_d_, export_data,
 		tbl_ycsb_size_ * sizeof(YCSB_Table), cudaMemcpyHostToDevice));

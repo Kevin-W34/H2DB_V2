@@ -6,6 +6,8 @@
 #include "tpcc_config.h"
 #include "tpcc_query.h"
 
+#include <vector>
+#include "experiment_config.h"
 #include "ycsb_schema.h"
 #include "ycsb_config.h"
 #include "ycsb_query.h"
@@ -112,11 +114,39 @@ public:
 
 	void import(const void *export_data);
 
-	YCSB_Table *get_ycsb_cpu() { return tbl_ycsb_; }
+	YCSB_Table *get_ycsb_cpu() {
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
+		// Materialize the row view only for readers, outside the compact hot path.
+		if (cpu_rows_stale) {
+			for (size_t i = 0; i < tbl_ycsb_size_; ++i) tbl_ycsb_[i].txn_id = shard_versions[i];
+			cpu_rows_stale = false;
+		}
+		cpu_rows_exposed_ = true;
+#endif
+		return tbl_ycsb_;
+	}
 
 	YCSB_Table *get_ycsb() { return tbl_ycsb_d_; }
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	// Shared by all handles; accessed under the workload execution mutex.
+	std::vector<uint32_t> shard_owner;
+#if !H2DB_YCSB_MIGRATION_FULL_ROWS
+	// All accepted txn_id results, including GPU-owned keys. Other columns immutable.
+	std::vector<uint32_t> shard_versions;
+	bool cpu_rows_stale{false};
+	void record_shard_version(uint32_t key, uint32_t txn_id) {
+		shard_versions[key] = txn_id;
+		// Preserve a previously returned row pointer as a live view.
+		if (cpu_rows_exposed_) tbl_ycsb_[key].txn_id = txn_id;
+		else cpu_rows_stale = true;
+	}
+#endif
+#endif
 
 private:
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
+	bool cpu_rows_exposed_{false};
+#endif
 	YCSB_Table *tbl_ycsb_{nullptr};
 	size_t tbl_ycsb_size_{0};
 
