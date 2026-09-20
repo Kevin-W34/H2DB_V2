@@ -128,11 +128,12 @@ public:
 
 	YCSB_Table *get_ycsb() { return tbl_ycsb_d_; }
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
-	// Shared by all handles; accessed under the workload execution mutex.
-	std::vector<uint32_t> shard_owner;
+	// Pinned host arrays owned by this database and shared by all handles.
+	// Accessed under the workload execution mutex; allocated/freed with CUDA.
+	uint32_t *shard_owner{nullptr};
 #if !H2DB_YCSB_MIGRATION_FULL_ROWS
 	// All accepted txn_id results, including GPU-owned keys. Other columns immutable.
-	std::vector<uint32_t> shard_versions;
+	uint32_t *shard_versions{nullptr};
 	bool cpu_rows_stale{false};
 	void record_shard_version(uint32_t key, uint32_t txn_id) {
 		shard_versions[key] = txn_id;
@@ -144,10 +145,13 @@ public:
 #endif
 
 private:
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	size_t shard_count_{0};
+#endif
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
 	bool cpu_rows_exposed_{false};
 #endif
-	YCSB_Table *tbl_ycsb_{nullptr};
+	YCSB_Table *tbl_ycsb_{nullptr}; // pinned host table owned via cudaMallocHost/cudaFreeHost
 	size_t tbl_ycsb_size_{0};
 
 	YCSB_Table *tbl_ycsb_d_{nullptr};

@@ -114,7 +114,7 @@
 #endif
 #ifndef H2DB_YCSB_MIGRATION_FULL_ROWS
 // 0: mirror txn_id from accepted results; migrate only mutable shard state.
-// 1: copy complete rows, including externally modified payload fields.
+// 1: copy complete rows directly to/from the CPU table, including payload fields.
 #define H2DB_YCSB_MIGRATION_FULL_ROWS 0
 #endif
 #ifndef H2DB_YCSB_MIGRATION_LOG

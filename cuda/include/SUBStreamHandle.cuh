@@ -233,7 +233,6 @@ private:
 	uint32_t *ycsb_shard_target_{nullptr}; // batch-local destination, not a transfer list
 	uint32_t *ycsb_shard_target_d_{nullptr};
 	size_t ycsb_shard_count_{0};
-	YCSB_Table *ycsb_migration_staging_{nullptr}; // bounded 16-shard transfer window
 	cudaStream_t ycsb_migration_stream_{nullptr};
 #if !H2DB_YCSB_MIGRATION_FULL_ROWS
 	uint32_t *ycsb_migration_ids_h_{nullptr}, *ycsb_migration_ids_d_{nullptr};

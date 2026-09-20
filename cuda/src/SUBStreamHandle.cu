@@ -313,10 +313,7 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		ycsb_shard_count_ = shards;
 		CUDA_CHECK(cudaMallocHost(&ycsb_shard_target_, shards * sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_shard_target_d_, shards * sizeof(uint32_t)));
-#if H2DB_YCSB_MIGRATION_FULL_ROWS
-		CUDA_CHECK(cudaMallocHost(&ycsb_migration_staging_,
-			16 * H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(YCSB_Table)));
-#else
+#if !H2DB_YCSB_MIGRATION_FULL_ROWS
 		CUDA_CHECK(cudaMallocHost(&ycsb_migration_ids_h_, shards * sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_migration_ids_d_, shards * sizeof(uint32_t)));
 		const size_t state_bytes = shards * H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(uint32_t);
@@ -517,9 +514,7 @@ SUBStreamHandle::~SUBStreamHandle()
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
 		CUDA_CHECK(cudaStreamSynchronize(ycsb_migration_stream_));
 		CUDA_CHECK(cudaStreamDestroy(ycsb_migration_stream_));
-#if H2DB_YCSB_MIGRATION_FULL_ROWS
-		CUDA_CHECK(cudaFreeHost(ycsb_migration_staging_));
-#else
+#if !H2DB_YCSB_MIGRATION_FULL_ROWS
 		CUDA_CHECK(cudaFreeHost(ycsb_migration_ids_h_));
 		CUDA_CHECK(cudaFree(ycsb_migration_ids_d_));
 		CUDA_CHECK(cudaFreeHost(ycsb_migration_values_h_));
@@ -1829,36 +1824,24 @@ void SUBStreamHandle::apply_ycsb_shard_migration(YCSBGPUDatabase *db)
 	// Import only queued the analysis; wait for its target metadata before using it.
 	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 #if H2DB_YCSB_MIGRATION_FULL_ROWS
-	struct Transfer { size_t first, rows, slot; bool to_cpu; };
-	std::vector<Transfer> transfers;
-	transfers.reserve(16);
-	auto flush = [&] {
-		if (transfers.empty()) return;
-		CUDA_CHECK(cudaStreamSynchronize(ycsb_migration_stream_));
-		for (const auto &t : transfers)
-			if (t.to_cpu)
-				std::memcpy(db->get_ycsb_cpu() + t.first, ycsb_migration_staging_ + t.slot,
-					t.rows * sizeof(YCSB_Table));
-		transfers.clear();
-	};
+	auto *cpu_rows = db->get_ycsb_cpu();
+	auto *gpu_rows = db->get_ycsb();
 	for (size_t shard = 0; shard < ycsb_shard_count_; ++shard) {
 		if (db->shard_owner[shard] == ycsb_shard_target_[shard]) continue;
 		const size_t first = shard * H2DB_YCSB_MIGRATION_SHARD_ROWS;
 		const size_t rows = std::min<size_t>(H2DB_YCSB_MIGRATION_SHARD_ROWS, tbl_ycsb_size - first);
-		const size_t slot = transfers.size() * H2DB_YCSB_MIGRATION_SHARD_ROWS;
 		const bool to_cpu = ycsb_shard_target_[shard] != 0;
 		if (to_cpu) {
-			CUDA_CHECK(cudaMemcpyAsync(ycsb_migration_staging_ + slot, db->get_ycsb() + first,
+			CUDA_CHECK(cudaMemcpyAsync(cpu_rows + first, gpu_rows + first,
 				rows * sizeof(YCSB_Table), cudaMemcpyDeviceToHost, ycsb_migration_stream_));
 		} else {
-			std::memcpy(ycsb_migration_staging_ + slot, db->get_ycsb_cpu() + first, rows * sizeof(YCSB_Table));
-			CUDA_CHECK(cudaMemcpyAsync(db->get_ycsb() + first, ycsb_migration_staging_ + slot,
+			CUDA_CHECK(cudaMemcpyAsync(gpu_rows + first, cpu_rows + first,
 				rows * sizeof(YCSB_Table), cudaMemcpyHostToDevice, ycsb_migration_stream_));
 		}
-		transfers.push_back({first, rows, slot, to_cpu});
-		if (transfers.size() == 16) flush();
 	}
-	flush();
+	// Finish both directions before publishing owners or starting CPU/GPU execution.
+	// The caller keeps the shared database execution lock throughout this phase.
+	CUDA_CHECK(cudaStreamSynchronize(ycsb_migration_stream_));
 #else
 	size_t moved = 0;
 	for (size_t shard = 0; shard < ycsb_shard_count_; ++shard) {
@@ -1867,7 +1850,7 @@ void SUBStreamHandle::apply_ycsb_shard_migration(YCSBGPUDatabase *db)
 		const size_t first = shard * H2DB_YCSB_MIGRATION_SHARD_ROWS;
 		const size_t rows = std::min<size_t>(H2DB_YCSB_MIGRATION_SHARD_ROWS, tbl_ycsb_size - first);
 		std::memcpy(ycsb_migration_values_h_ + moved * H2DB_YCSB_MIGRATION_SHARD_ROWS,
-			db->shard_versions.data() + first, rows * sizeof(uint32_t));
+			db->shard_versions + first, rows * sizeof(uint32_t));
 		++moved;
 	}
 	if (moved) {
@@ -1891,7 +1874,7 @@ void SUBStreamHandle::apply_ycsb_shard_migration(YCSBGPUDatabase *db)
 #endif
 	// Compact restoration is queued on the execution stream; the caller completes
 	// that stream before releasing the shared workload mutex.
-	std::copy_n(ycsb_shard_target_, ycsb_shard_count_, db->shard_owner.begin());
+	std::copy_n(ycsb_shard_target_, ycsb_shard_count_, db->shard_owner);
 }
 #endif
 
