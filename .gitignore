@@ -2,3 +2,6 @@ results
 docs
 scripts
 tools
+.clangd
+cmake-*
+.idea
