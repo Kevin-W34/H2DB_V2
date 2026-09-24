@@ -131,9 +131,6 @@ struct alignas(16) SUBStream_stock_update_tuple {
 	uint64_t s_ytd;
 	uint64_t s_order_cnt;
 	uint64_t s_remote_cnt;
-#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
-	uint32_t txn_id{0xffffffffu}; // travels with the payload through SortPairs
-#endif
 	// 构造函数
 	__host__ __device__
 	SUBStream_stock_update_tuple() : s_qty(0), s_ytd(0.0f), s_order_cnt(0), s_remote_cnt(0) {
@@ -197,6 +194,8 @@ private:
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	uint8_t *txn_valid_h_{nullptr}; // pinned; frozen for CPU updates after validation
 	uint8_t *txn_valid_d_{nullptr}; // final transaction-wide commit mask
+	uint32_t *rejected_count_h_{nullptr}; // pinned; copied before choosing update path
+	uint32_t *rejected_count_d_{nullptr};
 #endif
 	cudaStream_t copy_stream_;
 	cudaStream_t exec_stream_;
@@ -368,6 +367,8 @@ private:
 	void prepare_ycsb_kernel();
 
 	void tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db);
+	template <bool Filter>
+	void tpcc_async_cpu_process_impl(TPCCGPUDatabase *tpcc_db);
 
 	void tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db);
 
@@ -455,7 +456,7 @@ private:
 	inline size_t estimate_tpcc_controller_gpu_bytes() const {
 		size_t bytes = 0;
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
-		bytes += batch_size_ * sizeof(uint8_t); // txn_valid_d_
+		bytes += batch_size_ * sizeof(uint8_t) + sizeof(uint32_t); // mask and rejection count
 #endif
 		bytes += neworder_size_ * sizeof(TPCC_Neworder_query);
 		bytes += payment_size_ * sizeof(TPCC_Payment_query);
@@ -878,7 +879,11 @@ __global__ void flatten_customer_updates_kernel(
 	SUBStream_Txn_Aux *txn_aux,
 	uint32_t *out_keys,
 	SUBStream_customer_update_tuple *out_vals,
-	const CUSTOMER_clast_index *customer_clast_index);
+	const CUSTOMER_clast_index *customer_clast_index
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	, uint32_t *rejected_count
+#endif
+);
 
 __global__ void flatten_stock_updates_kernel(
 	int neworder_cnt, int payment_cnt,
@@ -891,7 +896,16 @@ __global__ void flatten_stock_updates_kernel(
 	SUBStream_stock_update_tuple *out_vals,
 	ITEM_Table *item_table);
 
-// TPCC execute kernels: a null txn_valid mask accepts every update.
+// Compile away mask reads/branches on the common all-valid path.
+template <bool Filter>
+__host__ __device__ __forceinline__ bool substream_txn_valid(const uint8_t *mask, uint32_t txn_id)
+{
+    if constexpr (Filter) return mask[txn_id] != 0;
+    return true;
+}
+
+// Filter=true requires a final non-null mask; Filter=false never reads it.
+template <bool Filter = false>
 __global__ void SUBStream_execute_warehouse_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -904,6 +918,7 @@ __global__ void SUBStream_execute_warehouse_kernel(
 #endif
 );
 
+template <bool Filter = false>
 __global__ void SUBStream_execute_district_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -916,6 +931,7 @@ __global__ void SUBStream_execute_district_kernel(
 #endif
 );
 
+template <bool Filter = false>
 __global__ void SUBStream_execute_customer_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -935,9 +951,6 @@ __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *offsets,
 	SUBStream_stock_update_tuple *sorted_vals,
 	STOCK_Table *stock_table
-#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
-	, const uint8_t *txn_valid
-#endif
 );
 
 __global__ void mask_ycsb_popular_key_kernel(
@@ -976,7 +989,7 @@ static __global__ void validate_customer_balance_kernel(
     const uint32_t *num_unique, const uint32_t *keys,
     const uint32_t *counts, const uint32_t *offsets,
     const SUBStream_customer_update_tuple *values,
-    const CUSTOMER_Table *customers, uint8_t *txn_valid, double minimum_balance)
+    const CUSTOMER_Table *customers, uint8_t *txn_valid, uint32_t *rejected_count, double minimum_balance)
 {
     const uint32_t segment = blockIdx.x * blockDim.x + threadIdx.x;
     if (segment >= *num_unique || keys[segment] == 0xffffffffu)
@@ -984,17 +997,22 @@ static __global__ void validate_customer_balance_kernel(
 
     double balance = customers[keys[segment]].C_BALANCE;
     const uint32_t begin = offsets[segment];
+    uint32_t rejected = 0;
     for (uint32_t i = 0; i < counts[segment]; ++i) {
         const auto &value = values[begin + i];
+        bool valid = true;
         // NewOrder emits a zero customer delta; only Payment is validated.
-        if (!txn_valid[value.txn_id] || value.c_payment_cnt == 0)
-            continue;
-        const double candidate = balance + value.c_balance;
-        if (isfinite(candidate) && candidate >= minimum_balance)
-            balance = candidate;
-        else
-            txn_valid[value.txn_id] = 0;
+        if (value.c_payment_cnt != 0) {
+            const double candidate = balance + value.c_balance;
+            valid = isfinite(candidate) && candidate >= minimum_balance;
+            if (valid) balance = candidate;
+            else ++rejected;
+        }
+        // Every transaction has exactly one tuple, so no initial memset is needed.
+        txn_valid[value.txn_id] = valid ? 1 : 0;
     }
+    // No atomics on all-valid segments; accumulate once per rejected segment.
+    if (rejected) atomicAdd(rejected_count, rejected);
 }
 #endif
 
