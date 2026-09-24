@@ -5,3 +5,4 @@ tools
 .clangd
 cmake-*
 .idea
+tests

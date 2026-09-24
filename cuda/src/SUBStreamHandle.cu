@@ -104,11 +104,6 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 {
 	CUDA_CHECK(cudaStreamCreate(&copy_stream_));
 	CUDA_CHECK(cudaStreamCreate(&exec_stream_));
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	CUDA_CHECK(cudaMallocHost(&acceptance_h_, batch_size_ * sizeof(uint8_t)));
-	CUDA_CHECK(cudaMalloc(&acceptance_d_, batch_size_ * sizeof(uint8_t)));
-	CUDA_CHECK(cudaEventCreateWithFlags(&acceptance_ready_, cudaEventDisableTiming));
-#endif
 	CUDA_CHECK(cudaMallocHost(&txn_aux_h_, sizeof(SUBStream_Txn_Aux)));
 	txn_aux_h_->commit_cnt = 0;
 	txn_aux_h_->abort_cnt = 0;
@@ -134,6 +129,12 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaStreamCreate(&warehouse_stream_));
 		CUDA_CHECK(cudaStreamCreate(&district_stream_));
 		CUDA_CHECK(cudaStreamCreate(&customer_stream_));
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+		CUDA_CHECK(cudaMallocHost(&txn_valid_h_, batch_size_ * sizeof(uint8_t)));
+		CUDA_CHECK(cudaMalloc(&txn_valid_d_, batch_size_ * sizeof(uint8_t)));
+		CUDA_CHECK(cudaStreamCreateWithFlags(&customer_validate_stream_, cudaStreamNonBlocking));
+		CUDA_CHECK(cudaEventCreateWithFlags(&customer_prepare_ready_, cudaEventDisableTiming));
+#endif
 		CUDA_CHECK(cudaStreamCreate(&stock_stream_));
 #ifndef ENABLE_CPU
 		CUDA_CHECK(cudaMalloc(&warehouse_update_keys_d_, batch_size_ * sizeof(uint32_t)));
@@ -398,11 +399,6 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 
 SUBStreamHandle::~SUBStreamHandle()
 {
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	CUDA_CHECK(cudaEventDestroy(acceptance_ready_));
-	CUDA_CHECK(cudaFree(acceptance_d_));
-	CUDA_CHECK(cudaFreeHost(acceptance_h_));
-#endif
 	CUDA_CHECK(cudaFree(txn_aux_h_->order_id));
 	CUDA_CHECK(cudaFree(txn_aux_h_->neworder_id));
 	CUDA_CHECK(cudaFree(txn_aux_h_->history_id));
@@ -427,6 +423,12 @@ SUBStreamHandle::~SUBStreamHandle()
 		CUDA_CHECK(cudaStreamDestroy(warehouse_stream_));
 		CUDA_CHECK(cudaStreamDestroy(district_stream_));
 		CUDA_CHECK(cudaStreamDestroy(customer_stream_));
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+		CUDA_CHECK(cudaStreamDestroy(customer_validate_stream_));
+		CUDA_CHECK(cudaFree(txn_valid_d_));
+		CUDA_CHECK(cudaFreeHost(txn_valid_h_));
+		CUDA_CHECK(cudaEventDestroy(customer_prepare_ready_));
+#endif
 		CUDA_CHECK(cudaStreamDestroy(stock_stream_));
 
 #ifndef ENABLE_CPU
@@ -906,46 +908,9 @@ void SUBStreamHandle::print_stats()
 #endif
 }
 
-bool SUBStreamHandle::set_acceptance(const uint8_t *accepted, uint32_t count)
-{
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	if (accepted == nullptr || count != batch_size_)
-		return false;
-	for (uint32_t i = 0; i < count; ++i)
-		if (accepted[i] > 1)
-			return false;
-	next_acceptance_.assign(accepted, accepted + count);
-	return true;
-#else
-	(void)accepted;
-	(void)count;
-	return false;
-#endif
-}
-
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-void SUBStreamHandle::prepare_acceptance()
-{
-	// Omitted decisions mean all-accepted, independently for every batch.
-	if (next_acceptance_.empty())
-		std::fill_n(acceptance_h_, batch_size_, uint8_t{1});
-	else
-		std::copy(next_acceptance_.begin(), next_acceptance_.end(), acceptance_h_);
-	next_acceptance_.clear();
-	// Use an independent stream: copy_stream_ can already be waiting for
-	// YCSB detection, and must not create an acceptance/detection wait cycle.
-	CUDA_CHECK(cudaMemcpyAsync(acceptance_d_, acceptance_h_, batch_size_ * sizeof(uint8_t),
-		cudaMemcpyHostToDevice, exec_stream_));
-	CUDA_CHECK(cudaEventRecord(acceptance_ready_, exec_stream_));
-}
-#endif
-
 void SUBStreamHandle::run(void *gpu_db_handle)
 {
 	auto start = std::chrono::high_resolution_clock::now();
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	prepare_acceptance();
-#endif
 	if (config_.benchmark == TPCC)
 	{
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
@@ -965,15 +930,17 @@ void SUBStreamHandle::run(void *gpu_db_handle)
 	else
 	{
 	}
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	// Both execution paths have completed successfully. Count transactions,
-	// not tuples or reduced keys, and accumulate once per run (not per read).
-	commit_cnt_ = static_cast<uint32_t>(std::count(
-		acceptance_h_, acceptance_h_ + batch_size_, uint8_t{1}));
+	// Count once per completed batch, including YCSB and validation-disabled runs.
+	commit_cnt_ = batch_size_;
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	if (config_.benchmark == TPCC && payment_size_ > 0)
+		commit_cnt_ = static_cast<uint32_t>(std::count(
+			txn_valid_h_, txn_valid_h_ + batch_size_, uint8_t{1}));
+#endif
 	abort_cnt_ = batch_size_ - commit_cnt_;
 	total_commit_cnt_ += commit_cnt_;
 	total_abort_cnt_ += abort_cnt_;
-#endif
+
 	auto stop = std::chrono::high_resolution_clock::now();
 	exec_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
 #ifdef EVENT_STATISTICS
@@ -985,28 +952,8 @@ void SUBStreamHandle::run(void *gpu_db_handle)
 
 void SUBStreamHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt)
 {
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
 	commit_cnt = commit_cnt_;
 	abort_cnt = abort_cnt_;
-#else
-	if (config_.benchmark == TPCC)
-	{
-		commit_cnt = batch_size_;
-		abort_cnt = 0;
-		total_commit_cnt_ += commit_cnt;
-		total_abort_cnt_ += abort_cnt;
-	}
-	else if (config_.benchmark == YCSB)
-	{
-		commit_cnt = batch_size_;
-		abort_cnt = 0;
-		total_commit_cnt_ += commit_cnt;
-		total_abort_cnt_ += abort_cnt;
-	}
-	else
-	{
-	}
-#endif
 }
 
 void SUBStreamHandle::clear_auxiliary_struct()
@@ -1067,7 +1014,29 @@ void SUBStreamHandle::clear_auxiliary_struct()
 	}
 }
 
-void SUBStreamHandle::prepare_tpcc_kernel()
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+void SUBStreamHandle::validate_tpcc_customer(TPCCGPUDatabase *tpcc_db)
+{
+	CUDA_CHECK(cudaStreamWaitEvent(customer_validate_stream_, customer_prepare_ready_, 0));
+	// Every batch starts with all transactions eligible; validation can only reject.
+	CUDA_CHECK(cudaMemsetAsync(txn_valid_d_, 1, batch_size_ * sizeof(uint8_t),
+		customer_validate_stream_));
+	if (batch_size_ > 0) {
+		validate_customer_balance_kernel<<<(batch_size_ + 255) / 256, 256, 0,
+			customer_validate_stream_>>>(
+			customer_num_runs_d_out_, customer_update_keys_d_uni_,
+			customer_counts_d_, customer_offsets_d_,
+			customer_update_results_d_sorted_, tpcc_db->get_customer(),
+			txn_valid_d_, H2DB_SUBSTREAM_CUSTOMER_BALANCE_MIN);
+		CUDA_CHECK(cudaGetLastError());
+	}
+	// This copy must finish before either CPU updates or host commit counters run.
+	CUDA_CHECK(cudaMemcpyAsync(txn_valid_h_, txn_valid_d_,
+		batch_size_ * sizeof(uint8_t), cudaMemcpyDeviceToHost, customer_validate_stream_));
+}
+#endif
+
+void SUBStreamHandle::prepare_tpcc_kernel(TPCCGPUDatabase *tpcc_db)
 {
 #ifndef ENABLE_CPU
 	cub::DeviceRadixSort::SortPairs(
@@ -1148,6 +1117,10 @@ void SUBStreamHandle::prepare_tpcc_kernel()
 		customer_scan_temp_storage_, customer_scan_temp_storage_bytes_,
 		customer_counts_d_, customer_offsets_d_,
 		batch_size_, customer_stream_);
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	if (payment_size_ > 0)
+		CUDA_CHECK(cudaEventRecord(customer_prepare_ready_, customer_stream_));
+#endif
 #ifdef EVENT_STATISTICS
 	CUDA_CHECK(cudaEventRecord(stop_prepare_cust, customer_stream_));
 #endif
@@ -1161,6 +1134,12 @@ void SUBStreamHandle::prepare_tpcc_kernel()
 		CUDA_CHECK(cudaEventRecord(stop_prepare_stock, stock_stream_));
 #endif
 	}
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	if (payment_size_ > 0)
+		validate_tpcc_customer(tpcc_db);
+#else
+	(void)tpcc_db;
+#endif
 }
 
 void SUBStreamHandle::prepare_ycsb_kernel()
@@ -1238,13 +1217,13 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db)
 			auto w_id = payment.p_w_id - 1;
 			auto d_id = payment.p_d_id - 1;
 			auto h_amount = payment.p_h_amount;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (acceptance_h_[payment.txn_id])
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			if (txn_valid_h_[payment.txn_id])
 			{
 #endif
 				tbl_warehouse[w_id].W_YTD += h_amount;
 				tbl_district[w_id * DIST_PER_WH + d_id].D_YTD += h_amount;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 			}
 #endif
 			++j;
@@ -1264,13 +1243,13 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db)
 		auto w_id = payment.p_w_id - 1;
 		auto d_id = payment.p_d_id - 1;
 		auto h_amount = payment.p_h_amount;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-		if (acceptance_h_[payment.txn_id])
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+		if (txn_valid_h_[payment.txn_id])
 		{
 #endif
 			tbl_warehouse[w_id].W_YTD += h_amount;
 			tbl_district[w_id * DIST_PER_WH + d_id].D_YTD += h_amount;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		}
 #endif
 	}
@@ -1318,8 +1297,8 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db)
 			{
 				continue;
 			}
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (acceptance_h_[payment.txn_id])
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			if (txn_valid_h_[payment.txn_id])
 #endif
 			tbl_warehouse[w_id].W_YTD += payment.p_h_amount;
 		}
@@ -1350,8 +1329,8 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db)
 			{
 				continue;
 			}
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (acceptance_h_[payment.txn_id])
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			if (txn_valid_h_[payment.txn_id])
 #endif
 			tbl_district[row_id].D_YTD += payment.p_h_amount;
 		}
@@ -1423,29 +1402,31 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 #endif
 	}
 
-	prepare_tpcc_kernel();
+	prepare_tpcc_kernel(tpcc_db);
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	// No business-table writes may start until both txn_valid copies are final.
+	// Runs sharing a TPCC database must be serialized across validation and updates.
+	if (payment_size_ > 0)
+		CUDA_CHECK(cudaStreamSynchronize(customer_validate_stream_));
+	// nullptr means all-valid for a pure NewOrder batch; no mask was prepared.
+	const uint8_t *commit_mask = payment_size_ > 0 ? txn_valid_d_ : nullptr;
+#endif
 
 #ifndef ENABLE_CPU
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	CUDA_CHECK(cudaStreamWaitEvent(warehouse_stream_, acceptance_ready_, 0));
-#endif
 	SUBStream_execute_warehouse_kernel<<<(batch_size_ + 255) / 256, 256, 0, warehouse_stream_>>>(
 		warehouse_num_runs_d_out_, warehouse_update_keys_d_uni_,
 		warehouse_counts_d_, warehouse_offsets_d_,
 		warehouse_update_results_d_sorted_, tpcc_db->get_warehouse()
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-		, acceptance_d_
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+		, commit_mask
 #endif
 	);
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	CUDA_CHECK(cudaStreamWaitEvent(district_stream_, acceptance_ready_, 0));
-#endif
 	SUBStream_execute_district_kernel<<<(batch_size_ + 255) / 256, 256, 0, district_stream_>>>(
 		district_num_runs_d_out_, district_update_keys_d_uni_,
 		district_counts_d_, district_offsets_d_,
 		district_update_results_d_sorted_, tpcc_db->get_district()
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-		, acceptance_d_
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+		, commit_mask
 #endif
 	);
 #endif
@@ -1454,15 +1435,12 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 	current_profile.t_exec_cust_start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaEventRecord(start_exec_cust, customer_stream_));
 #endif
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	CUDA_CHECK(cudaStreamWaitEvent(customer_stream_, acceptance_ready_, 0));
-#endif
 	SUBStream_execute_customer_kernel<<<(batch_size_ + 255) / 256, 256, 0, customer_stream_>>>(
 		customer_num_runs_d_out_, customer_update_keys_d_uni_,
 		customer_counts_d_, customer_offsets_d_,
 		customer_update_results_d_sorted_, tpcc_db->get_customer()
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-		, acceptance_d_
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+		, commit_mask
 #endif
 	);
 #ifdef EVENT_STATISTICS
@@ -1475,15 +1453,12 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 		CUDA_CHECK(cudaEventRecord(start_exec_stock, stock_stream_));
 #endif
 
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-		CUDA_CHECK(cudaStreamWaitEvent(stock_stream_, acceptance_ready_, 0));
-#endif
 		SUBStream_execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256, 256, 0, stock_stream_>>>(
 			stock_num_runs_d_out_, stock_update_keys_d_uni_,
 			stock_counts_d_, stock_offsets_d_,
 			stock_update_results_d_sorted_, tpcc_db->get_stock()
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			, acceptance_d_
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			, commit_mask
 #endif
 		);
 
@@ -1624,9 +1599,6 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 		// Only the final accepted result is observable in the committed executor.
 		for (uint32_t j = real_count; j > 0; --j) {
 			const auto txn_id = ycsb_update_results_h_sorted_[offset + j - 1].txn_id;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (!acceptance_h_[txn_id]) continue;
-#endif
 			ycsb_db->record_shard_version(key, txn_id);
 			break;
 		}
@@ -1635,9 +1607,6 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 		for (auto j = 0; j < real_count; ++j)
 		{
 			auto txn_id = ycsb_update_results_h_sorted_[offset++].txn_id;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (acceptance_h_[txn_id])
-#endif
 			ycsb_db->get_ycsb_cpu()[key].txn_id = txn_id;
 		}
 #endif
@@ -1707,9 +1676,6 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 									 for (uint32_t j = 0; j < real_count; ++j)
 									 {
 										 const uint32_t txn_id = ycsb_update_results_h_sorted_[offset++].txn_id;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-										 if (acceptance_h_[txn_id])
-#endif
 										 tbl_ycsb[key].txn_id = txn_id;
 									 }
 								 }
@@ -1754,9 +1720,6 @@ void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db)
 	current_ycsb_profile_.has_gpu_exec_launch = true;
 	CUDA_CHECK(cudaEventRecord(ycsb_profile_exec_start_, ycsb_stream_));
 #endif
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	CUDA_CHECK(cudaStreamWaitEvent(ycsb_stream_, acceptance_ready_, 0));
-#endif
 #if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
     bool gpu_work = true;
     if (ycsb_db->ooc_active()) {
@@ -1796,9 +1759,6 @@ void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db)
 		ycsb_update_results_d_sorted_, ycsb_db->get_ycsb()
 #if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
         , ycsb_db->ooc_slots_d
-#endif
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-		, acceptance_d_
 #endif
 	);
     CUDA_CHECK(cudaGetLastError());
@@ -2009,7 +1969,7 @@ __global__ void flatten_warehouse_updates_kernel(
 	{
 		auto n_offset = thID;
 		auto txn_id = neworder_query[n_offset].txn_id;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		out_vals[txn_id].txn_id = txn_id;
 #endif
 		auto w_id = neworder_query[n_offset].no_w_id - 1;
@@ -2020,7 +1980,7 @@ __global__ void flatten_warehouse_updates_kernel(
 	{
 		auto p_offset = thID - neworder_cnt;
 		auto txn_id = payment_query[p_offset].txn_id;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		out_vals[txn_id].txn_id = txn_id;
 #endif
 		auto w_id = payment_query[p_offset].p_w_id - 1;
@@ -2046,7 +2006,7 @@ __global__ void flatten_district_updates_kernel(
 	{
 		auto n_offset = thID;
 		auto txn_id = neworder_query[n_offset].txn_id;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		out_vals[txn_id].txn_id = txn_id;
 #endif
 		auto w_id = neworder_query[n_offset].no_w_id - 1;
@@ -2058,7 +2018,7 @@ __global__ void flatten_district_updates_kernel(
 	{
 		auto p_offset = thID - neworder_cnt;
 		auto txn_id = payment_query[p_offset].txn_id;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		out_vals[txn_id].txn_id = txn_id;
 #endif
 		auto w_id = payment_query[p_offset].p_w_id - 1;
@@ -2086,7 +2046,7 @@ __global__ void flatten_customer_updates_kernel(
 	{
 		auto n_offset = thID;
 		auto txn_id = neworder_query[n_offset].txn_id;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		out_vals[txn_id].txn_id = txn_id;
 #endif
 		auto w_id = neworder_query[n_offset].no_w_id - 1;
@@ -2101,7 +2061,7 @@ __global__ void flatten_customer_updates_kernel(
 	{
 		auto p_offset = thID - neworder_cnt;
 		auto txn_id = payment_query[p_offset].txn_id;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		out_vals[txn_id].txn_id = txn_id;
 #endif
 		auto w_id = payment_query[p_offset].p_w_id - 1;
@@ -2136,7 +2096,7 @@ __global__ void flatten_stock_updates_kernel(
 	ITEM_Table *item_table)
 {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	if (thID >= neworder_cnt * 16)
 #else
 	if (thID > neworder_cnt * 16)
@@ -2145,7 +2105,7 @@ __global__ void flatten_stock_updates_kernel(
 	auto n_offset = thID >> 4;
 	auto s_offset = thID & 15;
 	auto out_offset = n_offset * 16 + s_offset;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	out_vals[out_offset].txn_id = neworder_query[n_offset].txn_id;
 #endif
 	auto no_ol_cnt = neworder_query[n_offset].no_ol_cnt;
@@ -2179,8 +2139,8 @@ __global__ void SUBStream_execute_warehouse_kernel(
 	uint32_t *offsets,
 	SUBStream_warehouse_update_tuple *sorted_vals,
 	WAREHOUSE_Table *warehouse_table
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	, const uint8_t *txn_valid
 #endif
 )
 {
@@ -2204,8 +2164,8 @@ __global__ void SUBStream_execute_warehouse_kernel(
 
 		// Fast path: 只有一个更新且 key 有效
 		if (count == 1 && row_id != 0xffffffff
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			&& acceptance[sorted_vals[offset_start].txn_id]
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			&& (!txn_valid || txn_valid[sorted_vals[offset_start].txn_id])
 #endif
 		)
 		{
@@ -2229,14 +2189,14 @@ __global__ void SUBStream_execute_warehouse_kernel(
 		double agg_balance = 0.0;
 
 		// Warp 协作读取并本地聚合
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		bool has_accepted = false;
 #endif
 		for (int i = laneID; i < cur_count; i += 32)
 		{
 			auto val = sorted_vals[cur_offset_start + i];
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (!acceptance[val.txn_id])
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			if (txn_valid && !txn_valid[val.txn_id])
 				continue;
 			has_accepted = true;
 #endif
@@ -2249,12 +2209,12 @@ __global__ void SUBStream_execute_warehouse_kernel(
 			agg_balance += warp.shfl_down(agg_balance, offset);
 		}
 
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		// Evaluate collectively: txn_id 0 is valid; an empty segment must not write.
 		const bool any_accepted = warp.any(has_accepted);
 #endif
 		if (laneID == 0
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 			&& any_accepted
 #endif
 		)
@@ -2273,8 +2233,8 @@ __global__ void SUBStream_execute_district_kernel(
 	uint32_t *offsets,
 	SUBStream_district_update_tuple *sorted_vals,
 	DISTRICT_Table *district_table
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	, const uint8_t *txn_valid
 #endif
 )
 {
@@ -2298,8 +2258,8 @@ __global__ void SUBStream_execute_district_kernel(
 
 		// Fast path: 只有一个更新且 key 有效
 		if (count == 1 && row_id != 0xffffffff
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			&& acceptance[sorted_vals[offset_start].txn_id]
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			&& (!txn_valid || txn_valid[sorted_vals[offset_start].txn_id])
 #endif
 		)
 		{
@@ -2323,14 +2283,14 @@ __global__ void SUBStream_execute_district_kernel(
 		double agg_balance = 0.0;
 
 		// Warp 协作读取并本地聚合
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		bool has_accepted = false;
 #endif
 		for (int i = laneID; i < cur_count; i += 32)
 		{
 			auto val = sorted_vals[cur_offset_start + i];
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (!acceptance[val.txn_id])
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			if (txn_valid && !txn_valid[val.txn_id])
 				continue;
 			has_accepted = true;
 #endif
@@ -2343,12 +2303,12 @@ __global__ void SUBStream_execute_district_kernel(
 			agg_balance += warp.shfl_down(agg_balance, offset);
 		}
 
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		// Evaluate collectively: txn_id 0 is valid; an empty segment must not write.
 		const bool any_accepted = warp.any(has_accepted);
 #endif
 		if (laneID == 0
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 			&& any_accepted
 #endif
 		)
@@ -2367,8 +2327,8 @@ __global__ void SUBStream_execute_customer_kernel(
 	uint32_t *offsets,
 	SUBStream_customer_update_tuple *sorted_vals,
 	CUSTOMER_Table *customer_table
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	, const uint8_t *txn_valid
 #endif
 )
 {
@@ -2392,8 +2352,8 @@ __global__ void SUBStream_execute_customer_kernel(
 
 		// Fast path: 只有一个更新且 key 有效
 		if (count == 1 && row_id != 0xffffffff
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			&& acceptance[sorted_vals[offset_start].txn_id]
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			&& (!txn_valid || txn_valid[sorted_vals[offset_start].txn_id])
 #endif
 		)
 		{
@@ -2421,14 +2381,14 @@ __global__ void SUBStream_execute_customer_kernel(
 		uint64_t agg_payment_cnt = 0;
 
 		// Warp 协作读取并本地聚合
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		bool has_accepted = false;
 #endif
 		for (int i = laneID; i < cur_count; i += 32)
 		{
 			auto val = sorted_vals[cur_offset_start + i];
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (!acceptance[val.txn_id])
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			if (txn_valid && !txn_valid[val.txn_id])
 				continue;
 			has_accepted = true;
 #endif
@@ -2445,12 +2405,12 @@ __global__ void SUBStream_execute_customer_kernel(
 			agg_payment_cnt += warp.shfl_down(agg_payment_cnt, offset);
 		}
 
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		// Evaluate collectively: txn_id 0 is valid; an empty segment must not write.
 		const bool any_accepted = warp.any(has_accepted);
 #endif
 		if (laneID == 0
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 			&& any_accepted
 #endif
 		)
@@ -2471,8 +2431,8 @@ __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *offsets,
 	SUBStream_stock_update_tuple *sorted_vals,
 	STOCK_Table *stock_table
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	, const uint8_t *txn_valid
 #endif
 )
 {
@@ -2494,8 +2454,8 @@ __global__ void SUBStream_execute_stock_kernel(
 		offset_start = offsets[(warpGlobalID << 5) + laneID];
 
 		if (count == 1 && row_id != 0xffffffff
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			&& acceptance[sorted_vals[offset_start].txn_id]
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			&& (!txn_valid || txn_valid[sorted_vals[offset_start].txn_id])
 #endif
 		)
 		{
@@ -2524,14 +2484,14 @@ __global__ void SUBStream_execute_stock_kernel(
 		uint64_t agg_order_cnt = 0;
 		uint64_t agg_remote_cnt = 0;
 
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		bool has_accepted = false;
 #endif
 		for (int i = laneID; i < cur_count; i += 32)
 		{
 			auto val = sorted_vals[cur_offset_start + i];
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (!acceptance[val.txn_id])
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+			if (txn_valid && !txn_valid[val.txn_id])
 				continue;
 			has_accepted = true;
 #endif
@@ -2549,12 +2509,12 @@ __global__ void SUBStream_execute_stock_kernel(
 			agg_remote_cnt += warp.shfl_down(agg_remote_cnt, offset);
 		}
 
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 		// Evaluate collectively: txn_id 0 is valid; an empty segment must not write.
 		const bool any_accepted = warp.any(has_accepted);
 #endif
 		if (laneID == 0
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 			&& any_accepted
 #endif
 		)
@@ -2623,9 +2583,6 @@ __global__ void SUBStream_execute_ycsb_kernel(
 #if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
     , const int32_t *shard_slots
 #endif
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
-#endif
 )
 {
 	// 计算全局线程 ID
@@ -2658,9 +2615,6 @@ __global__ void SUBStream_execute_ycsb_kernel(
 #endif
 
 		if (filter_count > 0 && count == 1 && row_id != 0xffffffff
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			&& acceptance[sorted_ycsb_vals[offset_start].txn_id]
-#endif
 		)
 		{
 			ycsb_table[row_id].txn_id = sorted_ycsb_vals[offset_start].txn_id;
@@ -2680,17 +2634,9 @@ __global__ void SUBStream_execute_ycsb_kernel(
 
 		uint32_t last_txn_id{0};
 
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-		bool has_accepted = false;
-#endif
 		for (int i = laneID; i < cur_count; i += 32)
 		{
 			auto val = sorted_ycsb_vals[cur_offset_start + i];
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			if (!acceptance[val.txn_id])
-				continue;
-			has_accepted = true;
-#endif
 			last_txn_id = last_txn_id > val.txn_id ? last_txn_id : val.txn_id;
 		}
 
@@ -2705,14 +2651,7 @@ __global__ void SUBStream_execute_ycsb_kernel(
 			}
 		}
 
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-		// Evaluate collectively: txn_id 0 is valid; an empty segment must not write.
-		const bool any_accepted = warp.any(has_accepted);
-#endif
 		if (laneID == 0
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-			&& any_accepted
-#endif
 		)
 		{
 			ycsb_table[cur_row_id].txn_id = last_txn_id;

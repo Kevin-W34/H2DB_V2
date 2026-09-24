@@ -16,13 +16,17 @@
 #define H2DB_ENABLE_PREFETCH 1
 #endif
 
-// 1: filter CPU/GPU writes by a final per-transaction acceptance array.
-// 0: compile the original SUBStream tuple layout, execution and counters.
-#ifndef H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-#define H2DB_SUBSTREAM_ENABLE_ACCEPTANCE 1
+// Optional TPCC Payment balance validation and transaction-wide write filtering.
+#ifndef H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+#define H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION 0
 #endif
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE != 0 && H2DB_SUBSTREAM_ENABLE_ACCEPTANCE != 1
-#error "H2DB_SUBSTREAM_ENABLE_ACCEPTANCE must be 0 or 1"
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION != 0 && H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION != 1
+#error "H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION must be 0 or 1"
+#endif
+// Permissive experimental bound: retain validation without rejecting generated
+// TPCC Payments (amounts 1..5, initially zero balances). Tighten only for abort tests.
+#ifndef H2DB_SUBSTREAM_CUSTOMER_BALANCE_MIN
+#define H2DB_SUBSTREAM_CUSTOMER_BALANCE_MIN -1.0e30
 #endif
 
 #ifndef H2DB_SUBSTREAM_ENABLE_CPU_ASSIST

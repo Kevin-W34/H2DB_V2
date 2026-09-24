@@ -58,7 +58,7 @@ struct alignas(16) SUBStream_Result {
 
 struct alignas(16) SUBStream_warehouse_update_tuple {
 	double w_ytd;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	uint32_t txn_id{0xffffffffu}; // travels with the payload through SortPairs
 #endif
 	__host__ __device__
@@ -80,7 +80,7 @@ struct alignas(16) SUBStream_warehouse_update_tuple {
 
 struct alignas(16) SUBStream_district_update_tuple {
 	double d_ytd;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	uint32_t txn_id{0xffffffffu}; // travels with the payload through SortPairs
 #endif
 	__host__ __device__
@@ -104,7 +104,7 @@ struct alignas(16) SUBStream_customer_update_tuple {
 	double c_balance;
 	double c_ytd_payment;
 	uint64_t c_payment_cnt;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	uint32_t txn_id{0xffffffffu}; // travels with the payload through SortPairs
 #endif
 	__host__ __device__
@@ -131,7 +131,7 @@ struct alignas(16) SUBStream_stock_update_tuple {
 	uint64_t s_ytd;
 	uint64_t s_order_cnt;
 	uint64_t s_remote_cnt;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	uint32_t txn_id{0xffffffffu}; // travels with the payload through SortPairs
 #endif
 	// 构造函数
@@ -192,19 +192,11 @@ public:
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
 
-	// Copies final 0/1 decisions for the next run only. Call on the handle's
-	// owning thread before run(); never mutate decisions during execution.
-	// Returns false for invalid input or when acceptance is compiled out.
-	bool set_acceptance(const uint8_t *accepted, uint32_t count);
-
 private:
 	WorkloadConfig config_;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	uint8_t *acceptance_h_{nullptr}; // pinned, frozen until run() completes
-	uint8_t *acceptance_d_{nullptr};
-	cudaEvent_t acceptance_ready_{nullptr};
-	std::vector<uint8_t> next_acceptance_;
-	void prepare_acceptance();
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	uint8_t *txn_valid_h_{nullptr}; // pinned; frozen for CPU updates after validation
+	uint8_t *txn_valid_d_{nullptr}; // final transaction-wide commit mask
 #endif
 	cudaStream_t copy_stream_;
 	cudaStream_t exec_stream_;
@@ -366,7 +358,12 @@ private:
 
 	void clear_auxiliary_struct();
 
-	void prepare_tpcc_kernel();
+	void prepare_tpcc_kernel(TPCCGPUDatabase *tpcc_db);
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	void validate_tpcc_customer(TPCCGPUDatabase *tpcc_db);
+	cudaStream_t customer_validate_stream_{nullptr};
+	cudaEvent_t customer_prepare_ready_{nullptr};
+#endif
 
 	void prepare_ycsb_kernel();
 
@@ -446,9 +443,6 @@ private:
 
 	inline size_t estimate_common_gpu_bytes() const {
 		size_t bytes = 0;
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-		bytes += batch_size_ * sizeof(uint8_t); // acceptance_d_
-#endif
 		bytes += tbl_district_size_ * sizeof(uint32_t); // order_id
 		bytes += tbl_district_size_ * sizeof(uint32_t); // neworder_id
 		bytes += tbl_district_size_ * sizeof(uint32_t); // history_id
@@ -460,6 +454,9 @@ private:
 
 	inline size_t estimate_tpcc_controller_gpu_bytes() const {
 		size_t bytes = 0;
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+		bytes += batch_size_ * sizeof(uint8_t); // txn_valid_d_
+#endif
 		bytes += neworder_size_ * sizeof(TPCC_Neworder_query);
 		bytes += payment_size_ * sizeof(TPCC_Payment_query);
 		bytes += neworder_size_ * sizeof(SUBStream_neworder_result);
@@ -894,6 +891,7 @@ __global__ void flatten_stock_updates_kernel(
 	SUBStream_stock_update_tuple *out_vals,
 	ITEM_Table *item_table);
 
+// TPCC execute kernels: a null txn_valid mask accepts every update.
 __global__ void SUBStream_execute_warehouse_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -901,8 +899,8 @@ __global__ void SUBStream_execute_warehouse_kernel(
 	uint32_t *offsets,
 	SUBStream_warehouse_update_tuple *sorted_vals,
 	WAREHOUSE_Table *warehouse_table
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	, const uint8_t *txn_valid
 #endif
 );
 
@@ -913,8 +911,8 @@ __global__ void SUBStream_execute_district_kernel(
 	uint32_t *offsets,
 	SUBStream_district_update_tuple *sorted_vals,
 	DISTRICT_Table *district_table
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	, const uint8_t *txn_valid
 #endif
 );
 
@@ -925,8 +923,8 @@ __global__ void SUBStream_execute_customer_kernel(
 	uint32_t *offsets,
 	SUBStream_customer_update_tuple *sorted_vals,
 	CUSTOMER_Table *customer_table
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	, const uint8_t *txn_valid
 #endif
 );
 
@@ -937,8 +935,8 @@ __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *offsets,
 	SUBStream_stock_update_tuple *sorted_vals,
 	STOCK_Table *stock_table
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	, const uint8_t *txn_valid
 #endif
 );
 
@@ -968,9 +966,36 @@ __global__ void SUBStream_execute_ycsb_kernel(
 #if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
     , const int32_t *shard_slots
 #endif
-#if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
-	, const uint8_t *acceptance
-#endif
 );
+
+#if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+// One thread owns each customer segment. Flatten places tuples at txn_id and
+// stable SortPairs preserves that order within each customer. Each transaction
+// has exactly one customer tuple, hence a single writer to txn_valid[txn_id].
+static __global__ void validate_customer_balance_kernel(
+    const uint32_t *num_unique, const uint32_t *keys,
+    const uint32_t *counts, const uint32_t *offsets,
+    const SUBStream_customer_update_tuple *values,
+    const CUSTOMER_Table *customers, uint8_t *txn_valid, double minimum_balance)
+{
+    const uint32_t segment = blockIdx.x * blockDim.x + threadIdx.x;
+    if (segment >= *num_unique || keys[segment] == 0xffffffffu)
+        return;
+
+    double balance = customers[keys[segment]].C_BALANCE;
+    const uint32_t begin = offsets[segment];
+    for (uint32_t i = 0; i < counts[segment]; ++i) {
+        const auto &value = values[begin + i];
+        // NewOrder emits a zero customer delta; only Payment is validated.
+        if (!txn_valid[value.txn_id] || value.c_payment_cnt == 0)
+            continue;
+        const double candidate = balance + value.c_balance;
+        if (isfinite(candidate) && candidate >= minimum_balance)
+            balance = candidate;
+        else
+            txn_valid[value.txn_id] = 0;
+    }
+}
+#endif
 
 #endif //SUBSTREAMHANDLE_CUH

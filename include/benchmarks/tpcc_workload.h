@@ -287,6 +287,22 @@ protected:
 		std::cout << "Total Aborts      : " << total_aborts << std::endl;
 		std::cout << "Total Throughput  : " << (double) total_commits / config_.duration_seconds << " txns/sec" <<
 				std::endl;
+#ifdef LATENCY_STATISTICS
+		// Pool actual batch samples so multi-worker percentiles are not averages
+		// of per-worker percentiles. Samples include generation and lock waiting.
+		WorkerStats combined;
+		double batch_latency_sum = 0.0;
+		for (const auto &w : workers_) {
+			const auto &samples = w->GetStats().batch_latencies;
+			combined.batch_latencies.insert(combined.batch_latencies.end(), samples.begin(), samples.end());
+			for (double sample : samples) batch_latency_sum += sample;
+		}
+		combined.sort_latencies();
+		combined.print_latencies("All workers Batch");
+		std::cout << "Batch Latency Samples: " << combined.batch_latencies.size() << std::endl;
+		if (!combined.batch_latencies.empty())
+			std::cout << "Batch Latency Mean (us): " << batch_latency_sum / combined.batch_latencies.size() << std::endl;
+#endif
 		std::cout << "Statistics for each worker:" << std::endl;
 		for (auto &w: workers_) {
 			w->PrintStats();

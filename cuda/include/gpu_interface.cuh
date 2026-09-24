@@ -40,12 +40,6 @@ void import_tpcc_queries(const WorkloadConfig &config, void *export_queries,
 void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
                          void *gpu_handle);
 
-// Final 0/1 acceptance indexed by batch-local txn_id, consumed by the next run.
-// Copies input; call on the handle owner thread before run_gpu(). False means
-// disabled/unsupported/invalid input; callers must not ignore a false result.
-bool set_substream_acceptance(const WorkloadConfig &config, void *gpu_handle,
-                              const uint8_t *accepted, uint32_t count);
-
 // SUBStream YCSB: caller must serialize runs on a shared database. Reconcile
 // planned destinations with the latest owner and migrate only inside this call.
 void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle);
