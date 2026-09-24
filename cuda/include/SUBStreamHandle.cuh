@@ -535,7 +535,8 @@ private:
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
 		bytes += ycsb_shard_count_ * sizeof(uint32_t);
 #if !H2DB_YCSB_MIGRATION_FULL_ROWS
-		bytes += ycsb_shard_count_ * (1 + H2DB_YCSB_MIGRATION_SHARD_ROWS) * sizeof(uint32_t);
+		if (ycsb_migration_values_d_)
+			bytes += ycsb_shard_count_ * (1 + H2DB_YCSB_MIGRATION_SHARD_ROWS) * sizeof(uint32_t);
 #endif
 #endif
 		bytes += batch_size_ * sizeof(YCSB_query);
@@ -572,6 +573,13 @@ private:
 			return bytes;
 		}
 		if (config_.benchmark == YCSB) {
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+            const size_t limit = H2DB_YCSB_GPU_TABLE_LIMIT_MB * 1024ULL * 1024ULL;
+            if (tbl_ycsb_size * sizeof(YCSB_Table) > limit) {
+                const size_t shard_bytes = H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(YCSB_Table);
+                return (limit / shard_bytes) * shard_bytes + ycsb_shard_count_ * sizeof(int32_t);
+            }
+#endif
 			return tbl_ycsb_size * sizeof(YCSB_Table);
 		}
 		return 0;
@@ -957,6 +965,9 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	uint32_t *offsets,
 	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
 	YCSB_Table *ycsb_table
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    , const int32_t *shard_slots
+#endif
 #if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
 	, const uint8_t *acceptance
 #endif

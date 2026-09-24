@@ -94,6 +94,32 @@
 #define H2DB_SUBSTREAM_POPULAR_KEY_THRESHOLD 32
 #endif
 
+// Out-of-core YCSB experiment. Budget covers resident table rows, not query/CUB
+// buffers. Leave headroom below physical VRAM for those allocations.
+#ifndef H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+#define H2DB_YCSB_ENABLE_OOC_EXPERIMENT 0
+#endif
+#ifndef H2DB_YCSB_GPU_TABLE_LIMIT_MB
+#define H2DB_YCSB_GPU_TABLE_LIMIT_MB 4096ULL
+#endif
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT != 0 && H2DB_YCSB_ENABLE_OOC_EXPERIMENT != 1
+#error "H2DB_YCSB_ENABLE_OOC_EXPERIMENT must be 0 or 1"
+#endif
+#if H2DB_YCSB_GPU_TABLE_LIMIT_MB <= 0
+#error "H2DB_YCSB_GPU_TABLE_LIMIT_MB must be positive"
+#endif
+// One switch selects shard classification and disables synthetic hotspot motion.
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+#undef H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+#define H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT 1
+#undef H2DB_YCSB_MIGRATION_SHIFT_WORKLOAD
+#define H2DB_YCSB_MIGRATION_SHIFT_WORKLOAD 0
+#undef H2DB_YCSB_ENABLE_HOTSPOT
+#define H2DB_YCSB_ENABLE_HOTSPOT 0
+#undef H2DB_YCSB_ENABLE_CONTENTION_SWEEP
+#define H2DB_YCSB_ENABLE_CONTENTION_SWEEP 0
+#endif
+
 // Entire SUBStream YCSB shard migration experiment (0 preserves legacy paths).
 #ifndef H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
 #define H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT 1

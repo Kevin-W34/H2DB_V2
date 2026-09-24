@@ -314,11 +314,16 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMallocHost(&ycsb_shard_target_, shards * sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_shard_target_d_, shards * sizeof(uint32_t)));
 #if !H2DB_YCSB_MIGRATION_FULL_ROWS
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+        if (tbl_ycsb_size * sizeof(YCSB_Table) <= H2DB_YCSB_GPU_TABLE_LIMIT_MB * 1024ULL * 1024ULL)
+#endif
+        {
 		CUDA_CHECK(cudaMallocHost(&ycsb_migration_ids_h_, shards * sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_migration_ids_d_, shards * sizeof(uint32_t)));
 		const size_t state_bytes = shards * H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(uint32_t);
 		CUDA_CHECK(cudaMallocHost(&ycsb_migration_values_h_, state_bytes));
 		CUDA_CHECK(cudaMalloc(&ycsb_migration_values_d_, state_bytes));
+        }
 #endif
 		CUDA_CHECK(cudaStreamCreateWithFlags(&ycsb_migration_stream_, cudaStreamNonBlocking));
 #endif
@@ -515,10 +520,10 @@ SUBStreamHandle::~SUBStreamHandle()
 		CUDA_CHECK(cudaStreamSynchronize(ycsb_migration_stream_));
 		CUDA_CHECK(cudaStreamDestroy(ycsb_migration_stream_));
 #if !H2DB_YCSB_MIGRATION_FULL_ROWS
-		CUDA_CHECK(cudaFreeHost(ycsb_migration_ids_h_));
-		CUDA_CHECK(cudaFree(ycsb_migration_ids_d_));
-		CUDA_CHECK(cudaFreeHost(ycsb_migration_values_h_));
-		CUDA_CHECK(cudaFree(ycsb_migration_values_d_));
+		if (ycsb_migration_ids_h_) CUDA_CHECK(cudaFreeHost(ycsb_migration_ids_h_));
+		if (ycsb_migration_ids_d_) CUDA_CHECK(cudaFree(ycsb_migration_ids_d_));
+		if (ycsb_migration_values_h_) CUDA_CHECK(cudaFreeHost(ycsb_migration_values_h_));
+		if (ycsb_migration_values_d_) CUDA_CHECK(cudaFree(ycsb_migration_values_d_));
 #endif
 		CUDA_CHECK(cudaFree(ycsb_shard_target_d_));
 		CUDA_CHECK(cudaFreeHost(ycsb_shard_target_));
@@ -1752,15 +1757,54 @@ void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db)
 #if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
 	CUDA_CHECK(cudaStreamWaitEvent(ycsb_stream_, acceptance_ready_, 0));
 #endif
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    bool gpu_work = true;
+    if (ycsb_db->ooc_active()) {
+        // Finish import-time mask copies before replacing both CPU and GPU masks.
+        CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
+        std::vector<uint32_t> cold_shards;
+        for (uint32_t i = 0; i < ycsb_num_unique_out_h_[0]; ++i) {
+            const auto shard = ycsb_unique_keys_out_h_[i] / H2DB_YCSB_MIGRATION_SHARD_ROWS;
+            if (!ycsb_shard_target_[shard] &&
+                (cold_shards.empty() || cold_shards.back() != shard)) cold_shards.push_back(shard);
+        }
+        // One placement phase under the shared database lock. No more transfers
+        // or replacements are allowed after CPU/GPU execution starts.
+        ycsb_db->ooc_prepare_batch(cold_shards);
+        gpu_work = false;
+        for (uint32_t i = 0; i < ycsb_num_unique_out_h_[0]; ++i) {
+            const auto shard = ycsb_unique_keys_out_h_[i] / H2DB_YCSB_MIGRATION_SHARD_ROWS;
+            const bool cold = !ycsb_shard_target_[shard];
+            const bool on_gpu = cold && ycsb_db->ooc_cache->slot[shard] >= 0;
+            ycsb_unique_keys_counts_out_filter_h_[i] = on_gpu ? 0xffffffffu : 0u;
+            gpu_work |= on_gpu;
+            if (on_gpu) ycsb_db->ooc_gpu_requests += ycsb_unique_keys_counts_out_h_[i];
+            else if (cold) ycsb_db->ooc_fallback_requests += ycsb_unique_keys_counts_out_h_[i];
+            else ycsb_db->ooc_hot_requests += ycsb_unique_keys_counts_out_h_[i];
+        }
+        CUDA_CHECK(cudaMemcpyAsync(ycsb_unique_keys_counts_out_filter_d_,
+            ycsb_unique_keys_counts_out_filter_h_, ycsb_num_unique_out_h_[0] * sizeof(uint32_t),
+            cudaMemcpyHostToDevice, ycsb_stream_));
+        ycsb_db->ooc_gpu_batches += gpu_work;
+    }
+    if (gpu_work) {
+#endif
 	SUBStream_execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256, 256, 0, ycsb_stream_>>>(
 		ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
 		ycsb_unique_keys_counts_out_d_, ycsb_unique_keys_counts_out_filter_d_,
 		ycsb_offsets_d_,
 		ycsb_update_results_d_sorted_, ycsb_db->get_ycsb()
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+        , ycsb_db->ooc_slots_d
+#endif
 #if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
 		, acceptance_d_
 #endif
 	);
+    CUDA_CHECK(cudaGetLastError());
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    } // at most one GPU execution for this batch
+#endif
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	CUDA_CHECK(cudaEventRecord(ycsb_profile_exec_end_, ycsb_stream_));
 	current_ycsb_profile_.has_exec = true;
@@ -1823,6 +1867,12 @@ void SUBStreamHandle::apply_ycsb_shard_migration(YCSBGPUDatabase *db)
 	// Resolve transfer directions from the latest owner, not an import-time snapshot.
 	// Import only queued the analysis; wait for its target metadata before using it.
 	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    if (db->ooc_active()) {
+        db->ooc_evict_hot(ycsb_shard_target_);
+        return;
+    }
+#endif
 #if H2DB_YCSB_MIGRATION_FULL_ROWS
 	auto *cpu_rows = db->get_ycsb_cpu();
 	auto *gpu_rows = db->get_ycsb();
@@ -2570,6 +2620,9 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	uint32_t *offsets,
 	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
 	YCSB_Table *ycsb_table
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    , const int32_t *shard_slots
+#endif
 #if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE
 	, const uint8_t *acceptance
 #endif
@@ -2594,6 +2647,15 @@ __global__ void SUBStream_execute_ycsb_kernel(
 		count = counts[(warpGlobalID << 5) + laneID];
 		filter_count = counts_filter[(warpGlobalID << 5) + laneID];
 		offset_start = offsets[(warpGlobalID << 5) + laneID];
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+        if (shard_slots && row_id != 0xffffffffu) {
+            const uint32_t shard = row_id / H2DB_YCSB_MIGRATION_SHARD_ROWS;
+            const int32_t slot = shard_slots[shard];
+            if (slot < 0) filter_count = 0;
+            if (filter_count)
+                row_id = slot * H2DB_YCSB_MIGRATION_SHARD_ROWS + row_id % H2DB_YCSB_MIGRATION_SHARD_ROWS;
+        }
+#endif
 
 		if (filter_count > 0 && count == 1 && row_id != 0xffffffff
 #if H2DB_SUBSTREAM_ENABLE_ACCEPTANCE

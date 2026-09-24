@@ -2,6 +2,9 @@
 
 #include <chrono>
 #include <cstring>
+#include <iostream>
+#include <stdexcept>
+#include "cc_config.h"
 #include <cub/device/device_scan.cuh>
 
 #include "common_gpu.cuh"
@@ -215,7 +218,27 @@ __device__ uint64_t TPCCGPUDatabase::MakeItemKey(uint32_t i_id) {
 
 YCSBGPUDatabase::YCSBGPUDatabase(const WorkloadConfig &config)
 	: tbl_ycsb_size_(config.scale_factor * YCSB_SF_UNIT_SIZE) {
-	CUDA_CHECK(cudaMalloc(&tbl_ycsb_d_, tbl_ycsb_size_ * sizeof(YCSB_Table)));
+    size_t table_bytes = tbl_ycsb_size_ * sizeof(YCSB_Table);
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    const size_t limit = H2DB_YCSB_GPU_TABLE_LIMIT_MB * 1024ULL * 1024ULL;
+    if (config.selected_cc == SUBSTREAM && table_bytes > limit) {
+        const size_t shards = (tbl_ycsb_size_ + H2DB_YCSB_MIGRATION_SHARD_ROWS - 1)
+                            / H2DB_YCSB_MIGRATION_SHARD_ROWS;
+        const size_t capacity = limit / (H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(YCSB_Table));
+        ooc_cache = std::make_unique<YCSBFifoCache>(shards, capacity);
+        table_bytes = capacity * H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(YCSB_Table);
+        CUDA_CHECK(cudaMalloc(&ooc_slots_d, shards * sizeof(int32_t)));
+        CUDA_CHECK(cudaMemset(ooc_slots_d, 0xff, shards * sizeof(int32_t)));
+    }
+    ooc_table_bytes_ = table_bytes;
+    if (config.selected_cc == SUBSTREAM)
+        std::cout << "[YCSB-OOC] active=" << ooc_active() << " table_bytes="
+                  << tbl_ycsb_size_ * sizeof(YCSB_Table) << " limit_bytes=" << limit
+                  << " resident_bytes=" << table_bytes << " slots="
+                  << (ooc_active() ? ooc_cache->free_slots.size() : 0)
+                  << " full_rows=" << H2DB_YCSB_MIGRATION_FULL_ROWS << '\n';
+#endif
+    CUDA_CHECK(cudaMalloc(&tbl_ycsb_d_, table_bytes));
 	CUDA_CHECK(cudaMallocHost(&tbl_ycsb_, tbl_ycsb_size_ * sizeof(YCSB_Table)));
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
 	shard_count_ = (tbl_ycsb_size_ + H2DB_YCSB_MIGRATION_SHARD_ROWS - 1) / H2DB_YCSB_MIGRATION_SHARD_ROWS;
@@ -228,6 +251,16 @@ YCSBGPUDatabase::YCSBGPUDatabase(const WorkloadConfig &config)
 }
 
 YCSBGPUDatabase::~YCSBGPUDatabase() {
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    if (ooc_active())
+        std::cout << "[YCSB-OOC] loads=" << ooc_cache->loads << " evictions="
+                  << ooc_cache->evictions << " hits=" << ooc_cache->hits
+                  << " fallback_shards=" << ooc_cache->fallbacks
+                  << " fallback_requests=" << ooc_fallback_requests
+                  << " gpu_requests=" << ooc_gpu_requests << " hot_requests=" << ooc_hot_requests
+                  << " batches=" << ooc_batches << " gpu_batches=" << ooc_gpu_batches << '\n';
+    if (ooc_slots_d) CUDA_CHECK(cudaFree(ooc_slots_d));
+#endif
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
 	CUDA_CHECK(cudaFreeHost(shard_owner));
 #if !H2DB_YCSB_MIGRATION_FULL_ROWS
@@ -248,6 +281,71 @@ void YCSBGPUDatabase::import(const void *export_data) {
 #endif
 #endif
 	std::memcpy(tbl_ycsb_, export_data, tbl_ycsb_size_ * sizeof(YCSB_Table));
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    if (ooc_active()) {
+        const size_t capacity = ooc_table_bytes_ / (H2DB_YCSB_MIGRATION_SHARD_ROWS * sizeof(YCSB_Table));
+        ooc_cache = std::make_unique<YCSBFifoCache>(shard_count_, capacity);
+        ooc_batches = ooc_gpu_batches = ooc_fallback_requests = 0;
+        ooc_gpu_requests = ooc_hot_requests = 0;
+        std::fill_n(shard_owner, shard_count_, 1u);
+        CUDA_CHECK(cudaMemset(ooc_slots_d, 0xff, shard_count_ * sizeof(int32_t)));
+        return; // Host backing table is complete; GPU cache starts empty.
+    }
+#endif
 	CUDA_CHECK(cudaMemcpy(tbl_ycsb_d_, export_data,
 		tbl_ycsb_size_ * sizeof(YCSB_Table), cudaMemcpyHostToDevice));
 }
+
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+void YCSBGPUDatabase::ooc_store(uint32_t shard, int32_t slot) {
+    const size_t first = shard * H2DB_YCSB_MIGRATION_SHARD_ROWS;
+    const size_t rows = std::min<size_t>(H2DB_YCSB_MIGRATION_SHARD_ROWS, tbl_ycsb_size_ - first);
+    auto *gpu = tbl_ycsb_d_ + slot * H2DB_YCSB_MIGRATION_SHARD_ROWS;
+#if H2DB_YCSB_MIGRATION_FULL_ROWS
+    CUDA_CHECK(cudaMemcpy(tbl_ycsb_ + first, gpu, rows * sizeof(YCSB_Table), cudaMemcpyDeviceToHost));
+#else
+    // The existing executor mutates only txn_id. Never overwrite immutable payloads.
+    CUDA_CHECK(cudaMemcpy2D(shard_versions + first, sizeof(uint32_t),
+        &gpu->txn_id, sizeof(YCSB_Table), sizeof(uint32_t), rows, cudaMemcpyDeviceToHost));
+    cpu_rows_stale = true;
+    if (cpu_rows_exposed_)
+        for (size_t i = 0; i < rows; ++i) tbl_ycsb_[first + i].txn_id = shard_versions[first + i];
+#endif
+}
+
+void YCSBGPUDatabase::ooc_load(uint32_t shard, int32_t slot) {
+    const size_t first = shard * H2DB_YCSB_MIGRATION_SHARD_ROWS;
+    const size_t rows = std::min<size_t>(H2DB_YCSB_MIGRATION_SHARD_ROWS, tbl_ycsb_size_ - first);
+    auto *gpu = tbl_ycsb_d_ + slot * H2DB_YCSB_MIGRATION_SHARD_ROWS;
+#if H2DB_YCSB_MIGRATION_FULL_ROWS
+    CUDA_CHECK(cudaMemcpy(gpu, tbl_ycsb_ + first, rows * sizeof(YCSB_Table), cudaMemcpyHostToDevice));
+#else
+    CUDA_CHECK(cudaMemcpy2D(&gpu->txn_id, sizeof(YCSB_Table),
+        shard_versions + first, sizeof(uint32_t), sizeof(uint32_t), rows, cudaMemcpyHostToDevice));
+#endif
+}
+
+void YCSBGPUDatabase::ooc_evict_hot(const uint32_t *target) {
+    for (size_t shard = 0; shard < shard_count_; ++shard) {
+        if (target[shard]) {
+            ooc_cache->remove(shard, [this](uint32_t s, int32_t slot) { ooc_store(s, slot); });
+            shard_owner[shard] = 1;
+        }
+    }
+}
+
+size_t YCSBGPUDatabase::ooc_prepare_batch(const std::vector<uint32_t>& shards) {
+    ++ooc_batches;
+    const size_t cpu_shards = ooc_cache->prepare_batch(shards,
+        [this](uint32_t s, int32_t slot) { ooc_store(s, slot); shard_owner[s] = 1; },
+        [this](uint32_t s, int32_t slot) { ooc_load(s, slot); shard_owner[s] = 0; });
+    CUDA_CHECK(cudaMemcpy(ooc_slots_d, ooc_cache->slot.data(),
+        shard_count_ * sizeof(int32_t), cudaMemcpyHostToDevice));
+    return cpu_shards;
+}
+
+void YCSBGPUDatabase::ooc_flush() {
+    if (!ooc_active()) return;
+    for (auto shard : ooc_cache->fifo) ooc_store(shard, ooc_cache->slot[shard]);
+}
+#endif

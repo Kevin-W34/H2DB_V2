@@ -7,6 +7,8 @@
 #include "tpcc_query.h"
 
 #include <vector>
+#include <memory>
+#include "ycsb_fifo_cache.h"
 #include "experiment_config.h"
 #include "ycsb_schema.h"
 #include "ycsb_config.h"
@@ -127,6 +129,18 @@ public:
 	}
 
 	YCSB_Table *get_ycsb() { return tbl_ycsb_d_; }
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    bool ooc_active() const { return static_cast<bool>(ooc_cache); }
+    size_t resident_table_bytes() const { return ooc_table_bytes_; }
+    std::unique_ptr<YCSBFifoCache> ooc_cache;
+    int32_t *ooc_slots_d{nullptr};
+    void ooc_evict_hot(const uint32_t *target);
+    size_t ooc_batches{0}, ooc_gpu_batches{0}, ooc_fallback_requests{0};
+    size_t ooc_gpu_requests{0}, ooc_hot_requests{0};
+    size_t ooc_prepare_batch(const std::vector<uint32_t>& shards);
+    // Explicit readback for validation/export; call only after execution finishes.
+    void ooc_flush();
+#endif
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
 	// Pinned host arrays owned by this database and shared by all handles.
 	// Accessed under the workload execution mutex; allocated/freed with CUDA.
@@ -145,6 +159,11 @@ public:
 #endif
 
 private:
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+    size_t ooc_table_bytes_{0};
+    void ooc_store(uint32_t shard, int32_t slot);
+    void ooc_load(uint32_t shard, int32_t slot);
+#endif
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
 	size_t shard_count_{0};
 #endif
