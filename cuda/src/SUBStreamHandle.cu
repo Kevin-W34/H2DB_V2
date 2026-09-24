@@ -284,7 +284,7 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 			neworder_size_ * 16, stock_stream_);
 		CUDA_CHECK(cudaMalloc(&stock_scan_temp_storage_, stock_scan_temp_storage_bytes_));
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 		CUDA_CHECK(cudaEventCreate(&start_flatten_cust));
 		CUDA_CHECK(cudaEventCreate(&stop_flatten_cust));
 		CUDA_CHECK(cudaEventCreate(&start_flatten_stock));
@@ -500,7 +500,7 @@ SUBStreamHandle::~SUBStreamHandle()
 		CUDA_CHECK(cudaFree(customer_scan_temp_storage_));
 		CUDA_CHECK(cudaFree(stock_scan_temp_storage_));
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 		CUDA_CHECK(cudaEventDestroy(start_flatten_cust));
 		CUDA_CHECK(cudaEventDestroy(stop_flatten_cust));
 		CUDA_CHECK(cudaEventDestroy(start_flatten_stock));
@@ -878,7 +878,7 @@ void SUBStreamHandle::print_stats()
 		print_ycsb_breakdown();
 	}
 #endif
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	std::sort(time_exec.begin(), time_exec.end());
 	std::sort(time_cpu_exec.begin(), time_cpu_exec.end());
 
@@ -948,7 +948,7 @@ void SUBStreamHandle::run(void *gpu_db_handle)
 
 	auto stop = std::chrono::high_resolution_clock::now();
 	exec_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	time_exec.push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
 #endif
 	++batch_cnt_;
@@ -1052,7 +1052,7 @@ void SUBStreamHandle::prepare_tpcc_kernel(TPCCGPUDatabase *tpcc_db)
 		district_update_results_d_, district_update_results_d_sorted_,
 		batch_size_, 0, sizeof(uint32_t) * 8, district_stream_);
 #endif
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	current_profile.t_prepare_cust_start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaEventRecord(start_prepare_cust, customer_stream_));
 #endif
@@ -1063,7 +1063,7 @@ void SUBStreamHandle::prepare_tpcc_kernel(TPCCGPUDatabase *tpcc_db)
 		batch_size_, 0, sizeof(uint32_t) * 8, customer_stream_);
 	if (neworder_size_ > 0)
 	{
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 		current_profile.t_prepare_stock_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_prepare_stock, stock_stream_));
 #endif
@@ -1123,7 +1123,7 @@ void SUBStreamHandle::prepare_tpcc_kernel(TPCCGPUDatabase *tpcc_db)
 	if (payment_size_ > 0)
 		CUDA_CHECK(cudaEventRecord(customer_prepare_ready_, customer_stream_));
 #endif
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	CUDA_CHECK(cudaEventRecord(stop_prepare_cust, customer_stream_));
 #endif
 	if (neworder_size_ > 0)
@@ -1132,7 +1132,7 @@ void SUBStreamHandle::prepare_tpcc_kernel(TPCCGPUDatabase *tpcc_db)
 			stock_scan_temp_storage_, stock_scan_temp_storage_bytes_,
 			stock_counts_d_, stock_offsets_d_,
 			neworder_size_ * 16, stock_stream_);
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 		CUDA_CHECK(cudaEventRecord(stop_prepare_stock, stock_stream_));
 #endif
 	}
@@ -1205,8 +1205,8 @@ void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db)
 template <bool Filter>
 void SUBStreamHandle::tpcc_async_cpu_process_impl(TPCCGPUDatabase *tpcc_db)
 {
-#ifdef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	auto start = std::chrono::high_resolution_clock::now();
 #endif
 
@@ -1269,14 +1269,14 @@ void SUBStreamHandle::tpcc_async_cpu_process_impl(TPCCGPUDatabase *tpcc_db)
 	}
 #endif
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	auto stop = std::chrono::high_resolution_clock::now();
 	auto dur = std::chrono::duration_cast<std::chrono::microseconds>(stop - start);
 	time_cpu_exec.push_back(dur.count());
 #endif
 #endif
-#ifndef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
-#ifdef EVENT_STATISTICS
+#if !H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	auto start = std::chrono::high_resolution_clock::now();
 #endif
 
@@ -1360,7 +1360,7 @@ void SUBStreamHandle::tpcc_async_cpu_process_impl(TPCCGPUDatabase *tpcc_db)
 	district_launcher.join();
 #endif
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	auto stop = std::chrono::high_resolution_clock::now();
 	auto dur = std::chrono::duration_cast<std::chrono::microseconds>(stop - start);
 	time_cpu_exec.push_back(dur.count());
@@ -1386,7 +1386,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 		district_update_results_d_);
 #endif
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	current_profile.t_flatten_cust_start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaEventRecord(start_flatten_cust, customer_stream_));
 #endif
@@ -1400,12 +1400,12 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 		, rejected_count_d_
 #endif
 	);
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	CUDA_CHECK(cudaEventRecord(stop_flatten_cust, customer_stream_));
 #endif
 	if (neworder_size_ > 0)
 	{
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 		current_profile.t_flatten_stock_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_flatten_stock, stock_stream_));
 #endif
@@ -1415,7 +1415,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 			neworder_results_d_, payment_results_d_,
 			txn_aux_d_, stock_update_keys_d_,
 			stock_update_results_d_, tpcc_db->get_item());
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 		CUDA_CHECK(cudaEventRecord(stop_flatten_stock, stock_stream_));
 #endif
 	}
@@ -1458,7 +1458,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 		);
 #endif
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 		current_profile.t_exec_cust_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_exec_cust, customer_stream_));
 #endif
@@ -1470,12 +1470,12 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 			, commit_mask
 #endif
 		);
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 		CUDA_CHECK(cudaEventRecord(stop_exec_cust, customer_stream_));
 #endif
 		if (neworder_size_ > 0)
 		{
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 			current_profile.t_exec_stock_start = std::chrono::high_resolution_clock::now();
 			CUDA_CHECK(cudaEventRecord(start_exec_stock, stock_stream_));
 #endif
@@ -1486,7 +1486,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 				stock_update_results_d_sorted_, tpcc_db->get_stock()
 			);
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 			CUDA_CHECK(cudaEventRecord(stop_exec_stock, stock_stream_));
 #endif
 		}
@@ -1499,7 +1499,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 #endif
 		launch_updates(std::false_type{});
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	current_profile.t_cpu_active_start = std::chrono::high_resolution_clock::now();
 #endif
 
@@ -1514,7 +1514,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 
 	tpcc_async_cpu_process(tpcc_db);
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	current_profile.t_cpu_active_end = std::chrono::high_resolution_clock::now();
 #endif
 
@@ -1525,7 +1525,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 	CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 	CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	current_profile.t_sync_end = std::chrono::high_resolution_clock::now();
 
 	float temp_ms = 0.0f;
@@ -1588,7 +1588,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 {
-#ifdef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#if H2DB_SUBSTREAM_ENABLE_SERIALIZATION
 #ifdef ENABLE_CPU
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	current_ycsb_profile_.has_copy_wait = true;
@@ -1655,7 +1655,7 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 #endif
 #endif
 
-#ifndef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#if !H2DB_SUBSTREAM_ENABLE_SERIALIZATION
 #ifdef ENABLE_CPU
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	current_ycsb_profile_.has_copy_wait = true;
@@ -1699,7 +1699,12 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 									 }
 #endif
 
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
+									 // Mirror cold GPU-owned keys as well, matching the serial path.
+									 if (!in_range)
+#else
 									 if (!is_hot_key || !in_range)
+#endif
 									 {
 										 offset += real_count;
 										 continue;
@@ -1708,7 +1713,11 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 									 for (uint32_t j = 0; j < real_count; ++j)
 									 {
 										 const uint32_t txn_id = ycsb_update_results_h_sorted_[offset++].txn_id;
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
+										 ycsb_db->record_shard_version(key, txn_id);
+#else
 										 tbl_ycsb[key].txn_id = txn_id;
+#endif
 									 }
 								 }
 							 });

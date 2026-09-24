@@ -2,6 +2,8 @@
 #ifndef TPCC_WORKLOAD_H
 #define TPCC_WORKLOAD_H
 
+#include "experiment_config.h"
+
 #include "print.h"
 #include "workload.h"
 #include "tpcc_database.h"
@@ -287,7 +289,7 @@ protected:
 		std::cout << "Total Aborts      : " << total_aborts << std::endl;
 		std::cout << "Total Throughput  : " << (double) total_commits / config_.duration_seconds << " txns/sec" <<
 				std::endl;
-#ifdef LATENCY_STATISTICS
+#if H2DB_ENABLE_LATENCY_STATS
 		// Pool actual batch samples so multi-worker percentiles are not averages
 		// of per-worker percentiles. Samples include generation and lock waiting.
 		WorkerStats combined;

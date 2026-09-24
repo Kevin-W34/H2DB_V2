@@ -33,6 +33,9 @@ file(GLOB CUDA_SOURCES
 # 创建CUDA库
 add_library(GPULibrary SHARED ${CUDA_SOURCES})
 
+# PUBLIC also propagates the ABI-affecting switches to library consumers.
+target_link_libraries(GPULibrary PUBLIC h2db_experiment_options)
+
 # 为这个目标启用分离编译
 set_target_properties(GPULibrary PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
 

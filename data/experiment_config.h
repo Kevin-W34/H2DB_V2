@@ -4,8 +4,8 @@
 #define H2DB_V2_EXPERIMENT_CONFIG_H
 
 // =========================================================
-// Manual Experiment Switches
-// Edit these macros directly to switch experiment behavior.
+// Experiment switches. CMake options override the guarded defaults below.
+// For non-CMake builds, pass the same numeric definitions to C++ and CUDA.
 // =========================================================
 
 #ifndef H2DB_ENABLE_LATENCY_STATS
@@ -39,6 +39,20 @@
 
 #ifndef H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 #define H2DB_SUBSTREAM_ENABLE_EVENT_STATS 1
+#endif
+
+#ifndef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+#define H2DB_SUBSTREAM_ENABLE_SERIALIZATION 1
+#endif
+
+#if H2DB_ENABLE_LATENCY_STATS != 0 && H2DB_ENABLE_LATENCY_STATS != 1
+#error "H2DB_ENABLE_LATENCY_STATS must be 0 or 1"
+#endif
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS != 0 && H2DB_SUBSTREAM_ENABLE_EVENT_STATS != 1
+#error "H2DB_SUBSTREAM_ENABLE_EVENT_STATS must be 0 or 1"
+#endif
+#if H2DB_SUBSTREAM_ENABLE_SERIALIZATION != 0 && H2DB_SUBSTREAM_ENABLE_SERIALIZATION != 1
+#error "H2DB_SUBSTREAM_ENABLE_SERIALIZATION must be 0 or 1"
 #endif
 
 #ifndef H2DB_SUBSTREAM_ENABLE_YCSB_BREAKDOWN
@@ -178,10 +192,6 @@
 // Keep legacy #ifdef sites working while moving all knobs here.
 // =========================================================
 
-#if H2DB_ENABLE_LATENCY_STATS
-// #define LATENCY_STATISTICS 1
-#endif
-
 #if H2DB_ENABLE_PREFETCH
 #define ENABLE_PREFETCH 1
 #endif
@@ -192,14 +202,6 @@
 
 #if H2DB_SUBSTREAM_ENABLE_OVERLAP
 #define ENABLE_OVERLAP 1
-#endif
-
-#ifndef H2DB_SUBSTREAM_ENABLE_SERIALIZATION
-#define H2DB_SUBSTREAM_ENABLE_SERIALIZATION 1
-#endif
-
-#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
-// #define EVENT_STATISTICS 1
 #endif
 
 #if H2DB_SUBSTREAM_ENABLE_YCSB_BREAKDOWN

@@ -629,7 +629,7 @@ private:
 
 	void detect_ycsb();
 
-#ifdef EVENT_STATISTICS
+#if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 
 	cudaEvent_t start_flatten_cust, stop_flatten_cust;
 	cudaEvent_t start_prepare_cust, stop_prepare_cust;

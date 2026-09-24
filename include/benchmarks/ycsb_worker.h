@@ -133,7 +133,7 @@ public:
 				<< ", aborts: " << stats_.aborts << std::endl;
 		std::cout << "    avg gen time    : " << stats_.gen_time / total_txns << "ns" << std::endl;
 		std::cout << "    avg exec time   : " << stats_.exec_time / total_txns << "μs" << std::endl;
-#ifdef LATENCY_STATISTICS
+#if H2DB_ENABLE_LATENCY_STATS
 		stats_.print_latencies("Txn");
 #endif
 #if H2DB_YCSB_ENABLE_CONTENTION_STATS
@@ -153,7 +153,7 @@ protected:
 
 			// 2. 生成随机事务类型
 			bool commit = false;
-#ifdef LATENCY_STATISTICS
+#if H2DB_ENABLE_LATENCY_STATS
 			auto start = std::chrono::high_resolution_clock::now();
 #endif
 			cc_manager_->begin();
@@ -171,13 +171,13 @@ protected:
 			if (cc_manager_->should_reset_memory()) {
 				ResetMemoryPool();
 			}
-#ifdef LATENCY_STATISTICS
+#if H2DB_ENABLE_LATENCY_STATS
 			auto stop = std::chrono::high_resolution_clock::now();
 			stats_.latencies.push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
 #endif
 			RecordYCSBContentionStats(&query_, 1, stats_);
 		}
-#ifdef LATENCY_STATISTICS
+#if H2DB_ENABLE_LATENCY_STATS
 		stats_.sort_latencies();
 #elif H2DB_YCSB_ENABLE_CONTENTION_STATS
 		stats_.sort_latencies();
@@ -293,7 +293,7 @@ public:
 		std::cout << "    avg exec txn time   : " << stats_.exec_time / total_txns << "μs" << std::endl;
 		std::cout << "    avg gen batch time  : " << stats_.gen_time / 1'000 / batch_cnt_ << "μs" << std::endl;
 		std::cout << "    avg exec batch time : " << stats_.exec_time / batch_cnt_ << "μs" << std::endl;
-#ifdef LATENCY_STATISTICS
+#if H2DB_ENABLE_LATENCY_STATS
 		stats_.print_latencies("Batch");
 #endif
 #if H2DB_YCSB_ENABLE_CONTENTION_STATS
@@ -454,7 +454,7 @@ protected:
 			const uint64_t batch_wall_us =
 				std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
 
-#ifdef LATENCY_STATISTICS
+#if H2DB_ENABLE_LATENCY_STATS
 			stats_.batch_latencies.
 					push_back(std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count());
 #endif
@@ -471,7 +471,7 @@ protected:
 			++batch_cnt_;
 			queries_.clear();
 		}
-#ifdef LATENCY_STATISTICS
+#if H2DB_ENABLE_LATENCY_STATS
 		stats_.sort_latencies();
 #elif H2DB_YCSB_ENABLE_CONTENTION_STATS
 		stats_.sort_latencies();

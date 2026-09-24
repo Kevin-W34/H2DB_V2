@@ -12,6 +12,20 @@ set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0 -lpthread")
 
 find_package(TBB REQUIRED)
 
+# These definitions must agree across the host and CUDA class layouts.
+option(H2DB_ENABLE_LATENCY_STATS "Enable latency statistics" ON)
+option(H2DB_SUBSTREAM_ENABLE_EVENT_STATS "Enable SUBStream event statistics" ON)
+option(H2DB_SUBSTREAM_ENABLE_SERIALIZATION "Serialize CPU assist" ON)
+
+add_library(h2db_experiment_options INTERFACE)
+foreach(flag IN ITEMS
+        H2DB_ENABLE_LATENCY_STATS
+        H2DB_SUBSTREAM_ENABLE_EVENT_STATS
+        H2DB_SUBSTREAM_ENABLE_SERIALIZATION)
+    target_compile_definitions(h2db_experiment_options INTERFACE
+            "${flag}=$<BOOL:${${flag}}>")
+endforeach()
+
 add_subdirectory(cuda)
 
 # c++源文件
@@ -27,7 +41,7 @@ file(GLOB SOURCES
 # 创建c++可执行文件
 add_executable(H2DB main.cpp ${SOURCES})
 
-target_link_libraries(H2DB PRIVATE TBB::tbb)
+target_link_libraries(H2DB PRIVATE TBB::tbb h2db_experiment_options)
 
 target_link_libraries(H2DB PRIVATE GPULibrary)
 
