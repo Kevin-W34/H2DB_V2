@@ -6,6 +6,7 @@
 #include <tbb/concurrent_hash_map.h>
 #include <tbb/concurrent_vector.h>
 #include <memory_resource>
+#include <stdexcept>
 
 #include "ITable.h"
 #include "row.h"
@@ -101,6 +102,29 @@ public:
 			}
 		}
 		return HandleType(nullptr);
+	}
+
+	// Call once after bulk loading a fixed table, before launching workers.
+	// Verify the physical order so the hot path can reuse rows_ without hashing.
+	void prepare_dense_lookup(KeyType first_key) {
+		const auto count = rows_.size();
+		if (index_.size() != count) throw std::logic_error("Duplicate or missing bulk-loaded rows");
+		for (const auto &entry : index_) {
+			const auto offset = entry.first - first_key;
+			if (offset >= count || rows_[offset] != entry.second) {
+				throw std::logic_error("Dense lookup requires consecutive keys loaded in order");
+			}
+		}
+		dense_first_key_ = first_key;
+		dense_count_ = count;
+	}
+
+	HandleType get_dense_row(KeyType key) const {
+		const auto offset = key - dense_first_key_;
+		if (offset >= dense_count_) throw std::out_of_range("Unknown dense row key");
+		HandleType handle(rows_[offset]);
+		if (handle.header()->is_deleted()) throw std::logic_error("Deleted row in fixed table");
+		return handle;
 	}
 
 	bool update(uint64_t key, const SchemaType &new_data) {
@@ -210,12 +234,15 @@ private:
 	const size_t total_row_size_;
 	IndexMap index_;
 	RowVector rows_;
+	KeyType dense_first_key_{0};
+	size_t dense_count_{0};
 
 	static constexpr size_t align_up(size_t size, size_t alignment = 16) {
 		return (size + alignment - 1) & ~(alignment - 1);
 	}
 
 	void clear_internal() {
+		dense_count_ = 0;
 		// Deallocate all row memory
 		// Iteration on concurrent_vector is safe
 		for (void *ptr: rows_) {

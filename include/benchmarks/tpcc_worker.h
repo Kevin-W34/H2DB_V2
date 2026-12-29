@@ -27,6 +27,8 @@ public:
 	void PrintStats() const override {
 		auto total_txns = stats_.commits + stats_.aborts;
 		std::cout << "  TPCCCPUWorker " << GetThreadId() << ":" << std::endl;
+		std::cout << "    generated NewOrder: " << neworder_attempts_
+		          << ", Payment: " << payment_attempts_ << std::endl;
 		std::cout << "    total txns: " << total_txns
 				<< ", commits: " << stats_.commits
 				<< ", aborts: " << stats_.aborts << std::endl;
@@ -41,23 +43,24 @@ protected:
 	TPCCRandom rng_; // 假设的随机数类
 	TPCC_Neworder_query neworder_query_{};
 	TPCC_Payment_query payment_query_{};
+	uint64_t neworder_attempts_{0};
+	uint64_t payment_attempts_{0};
 
 	void RunBenchmark() override {
+		const float neworder_rate = workload_->GetConfig().txn_rate;
 		while (running_.load(std::memory_order_acquire)) {
-			// 1. 事务开始前重置内存池
-			// ResetMemoryPool();
-
-			// 2. 生成随机事务类型
-			const auto txn_type = rng_.Uniform(1, 100);
+			const bool is_neworder = rng_.Chance(neworder_rate);
 			bool commit = false;
 #if H2DB_ENABLE_LATENCY_STATS
 			auto start = std::chrono::high_resolution_clock::now();
 #endif
 			cc_manager_->begin();
-			if (txn_type <= 50) {
+			if (is_neworder) {
+				++neworder_attempts_;
 				GenNeworder();
 				commit = RunNeworder();
 			} else {
+				++payment_attempts_;
 				GenPayment();
 				commit = RunPayment();
 			}
@@ -141,16 +144,14 @@ protected:
 
 		// 1. Get Warehouse, District, and Customer
 		// CONCURRENCY-CONTROL: Read on Warehouse table
-		auto warehouse_handle = tpcc_db->template get_table<WAREHOUSE_Table, HeaderPolicy, Table_CHM>("warehouse")
-				->get_row(MakeWarehouseKey(w_id));
+		auto warehouse_handle = tpcc_db->tbl_warehouse_->get_dense_row(MakeWarehouseKey(w_id));
 		WAREHOUSE_Table warehouse{};
 		auto rc = cc_manager_->read(warehouse_handle, warehouse);
 		if (rc == RC::ABORT) {
 			return false;
 		}
 		// CONCURRENCY-CONTROL: Read and then write on District table
-		auto district_handle = tpcc_db->template get_table<DISTRICT_Table, HeaderPolicy, Table_CHM>("district")->
-				get_row(MakeDistrictKey(w_id, d_id));
+		auto district_handle = tpcc_db->tbl_district_->get_dense_row(MakeDistrictKey(w_id, d_id));
 		DISTRICT_Table district{};
 		rc = cc_manager_->read(district_handle, district);
 		if (rc == RC::ABORT) {
@@ -165,8 +166,7 @@ protected:
 		// }
 
 		// CONCURRENCY-CONTROL: Read on Customer table
-		auto customer_handle = tpcc_db->template get_table<CUSTOMER_Table, HeaderPolicy, Table_CHM>("customer")
-				->get_row(MakeCustomerKey(w_id, d_id, c_id));
+		auto customer_handle = tpcc_db->tbl_customer_->get_dense_row(MakeCustomerKey(w_id, d_id, c_id));
 		CUSTOMER_Table customer{};
 		rc = cc_manager_->read(customer_handle, customer);
 		if (rc == RC::ABORT) {
@@ -214,8 +214,7 @@ protected:
 			const auto ol_qty = neworder_query_.no_qty[i];
 
 			// CONCURRENCY-CONTROL: Read on Item table
-			auto item_handle = tpcc_db->template get_table<ITEM_Table, HeaderPolicy, Table_CHM>("item")->
-					get_row(MakeItemKey(ol_i_id));
+			auto item_handle = tpcc_db->tbl_item_->get_dense_row(MakeItemKey(ol_i_id));
 			ITEM_Table item{};
 			rc = cc_manager_->read(item_handle, item);
 			if (rc == RC::ABORT) {
@@ -224,8 +223,7 @@ protected:
 			auto i_price = item.I_PRICE;
 
 			// CONCURRENCY-CONTROL: Read and then write on Stock table
-			auto stock_handle = tpcc_db->template get_table<STOCK_Table, HeaderPolicy, Table_CHM>("stock")->
-					get_row(MakeStockKey(ol_s_w_id, ol_i_id));
+			auto stock_handle = tpcc_db->tbl_stock_->get_dense_row(MakeStockKey(ol_s_w_id, ol_i_id));
 			STOCK_Table stock{};
 			rc = cc_manager_->read(stock_handle, stock);
 			if (rc == RC::ABORT) {
@@ -346,8 +344,7 @@ protected:
 		const auto h_amount = payment_query_.p_h_amount;
 		// 1. Update Warehouse
 		// CONCURRENCY-CONTROL: Read and write on Warehouse table
-		auto warehouse_handle = tpcc_db->template get_table<WAREHOUSE_Table, HeaderPolicy, Table_CHM>("warehouse")
-				->get_row(MakeWarehouseKey(w_id));
+		auto warehouse_handle = tpcc_db->tbl_warehouse_->get_dense_row(MakeWarehouseKey(w_id));
 		WAREHOUSE_Table warehouse{};
 		auto rc = cc_manager_->read(warehouse_handle, warehouse);
 		if (rc == RC::ABORT) {
@@ -361,8 +358,7 @@ protected:
 		}
 		// 2. Update District
 		// CONCURRENCY-CONTROL: Read and write on District table
-		auto district_handle = tpcc_db->template get_table<DISTRICT_Table, HeaderPolicy, Table_CHM>("district")
-				->get_row(MakeDistrictKey(w_id, d_id));
+		auto district_handle = tpcc_db->tbl_district_->get_dense_row(MakeDistrictKey(w_id, d_id));
 		DISTRICT_Table district{};
 		rc = cc_manager_->read(district_handle, district);
 		if (rc == RC::ABORT) {
@@ -384,8 +380,7 @@ protected:
 		}
 
 		// CONCURRENCY-CONTROL: Read Customer
-		auto customer_handle = tpcc_db->template get_table<CUSTOMER_Table, HeaderPolicy, Table_CHM>("customer")
-				->get_row(MakeCustomerKey(c_w_id, c_d_id, c_id));
+		auto customer_handle = tpcc_db->tbl_customer_->get_dense_row(MakeCustomerKey(c_w_id, c_d_id, c_id));
 		CUSTOMER_Table customer{};
 		rc = cc_manager_->read(customer_handle, customer);
 		if (rc == RC::ABORT) {

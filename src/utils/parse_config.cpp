@@ -1,5 +1,6 @@
 #include "parse_config.h"
 
+#include <cstdlib>
 #include <iostream>
 
 #include "cc_config.h"
@@ -17,7 +18,7 @@ void print_help() {
 			<< "  --use-gpu <0|1>         Enable GPU (default: 1)" << std::endl
 			<< "  --gpu-device <int>      Set CUDA device id in [0, n-1] (default: 0)" << std::endl
 			<< "  --batch-size <int>      Set GPU batch size (default: 8192)" << std::endl
-			<< "  --txn-rate <float>      Set transaction rate (default: 0.5)" << std::endl
+			<< "  --txn-rate <float>      TPC-C NewOrder fraction in [0,1] (default: 0.5)" << std::endl
 			<< "  --txn-dist <float>      Set distribution of transactions (default: 0.5)" << std::endl
 			<< "  --read-ratio <float>    Set read reatio (default: 0.5)" << std::endl
 			<< "  --help                  Show this help message" << std::endl;
@@ -63,7 +64,15 @@ WorkloadConfig parse_config(int argc, char **argv) {
 		} else if (arg == "--batch-size") {
 			if (i + 1 < argc) config.batch_size = std::stoi(argv[++i]);
 		} else if (arg == "--txn-rate") {
-			if (i + 1 < argc) config.txn_rate = std::stof(argv[++i]);
+			if (i + 1 == argc) {
+				std::cerr << "Missing --txn-rate value" << std::endl;
+				std::exit(EXIT_FAILURE);
+			}
+			config.txn_rate = std::stof(argv[++i]);
+			if (!(0.0f <= config.txn_rate && config.txn_rate <= 1.0f)) {
+				std::cerr << "--txn-rate must be in [0,1]" << std::endl;
+				std::exit(EXIT_FAILURE);
+			}
 		} else if (arg == "--txn-dist") {
 			if (i + 1 < argc) config.txn_dist = std::stof(argv[++i]);
 		} else if (arg == "--read-ratio") {

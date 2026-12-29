@@ -68,6 +68,7 @@ protected:
 		// 批量插入并构建索引
 		std::cout << "[YCSB] Bulk loading..." << std::endl;
 		ycsb_db->BulkLoad(ycsb_db->tbl_ycsb_, data, [](const YCSB_Table &t) { return t.Y_KEY; });
+		ycsb_db->tbl_ycsb_->prepare_dense_lookup(MakeYCSBKey(0));
 		std::cout << "[YCSB] Data loaded." << std::endl;
 	}
 
@@ -75,6 +76,7 @@ protected:
 	static YCSB_Table GenerateRow(uint32_t key, YCSBRandom &rng) {
 		YCSB_Table row;
 		row.Y_KEY = key;
+		row.txn_id = 0;
 		std::memset(row.Y_FIELD0, 0, YCSB_FIELD_SIZE);
 		std::memset(row.Y_FIELD1, 1, YCSB_FIELD_SIZE);
 		std::memset(row.Y_FIELD2, 2, YCSB_FIELD_SIZE);

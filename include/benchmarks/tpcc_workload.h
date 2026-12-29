@@ -62,6 +62,12 @@ protected:
 		tpcc_db->BulkLoad(tpcc_db->tbl_warehouse_, warehouses,
 		                  [](const WAREHOUSE_Table &w) { return MakeWarehouseKey(w.W_ID); });
 
+		tpcc_db->tbl_warehouse_->prepare_dense_lookup(MakeWarehouseKey(1));
+		tpcc_db->tbl_district_->prepare_dense_lookup(MakeDistrictKey(1, 1));
+		tpcc_db->tbl_customer_->prepare_dense_lookup(MakeCustomerKey(1, 1, 1));
+		tpcc_db->tbl_stock_->prepare_dense_lookup(MakeStockKey(1, 1));
+		tpcc_db->tbl_item_->prepare_dense_lookup(MakeItemKey(1));
+
 		ResetTempMemory(); // 清理临时内存
 	}
 

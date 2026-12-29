@@ -116,6 +116,7 @@ class YCSBCpuWorker : public Worker {
 public:
 	YCSBCpuWorker(uint32_t id, Workload *workload, Database *db, ScrambledZipfianGenerator *zipf_gen)
 		: Worker(id, workload, db),
+		  next_txn_id_(id + 1),
 		  zipf_gen_(zipf_gen) {
 	}
 
@@ -128,6 +129,7 @@ public:
 	void PrintStats() const override {
 		auto total_txns = stats_.commits + stats_.aborts;
 		std::cout << "  YCSBCPUWorker " << GetThreadId() << ":" << std::endl;
+		std::cout << "    txn_id read checksum: " << read_checksum_ << std::endl;
 		std::cout << "    total txns: " << total_txns
 				<< ", commits: " << stats_.commits
 				<< ", aborts: " << stats_.aborts << std::endl;
@@ -144,6 +146,8 @@ public:
 protected:
 	YCSBRandom rng_{};
 	YCSB_query query_{};
+	uint32_t next_txn_id_;
+	uint64_t read_checksum_{0};
 	ScrambledZipfianGenerator *zipf_gen_;
 
 	void RunBenchmark() override {
@@ -192,6 +196,9 @@ protected:
 		auto start = std::chrono::high_resolution_clock::now();
 		std::memset(&query_, 0, sizeof(YCSB_query));
 		const auto &config = workload_->GetConfig();
+		// Interleave the workers' IDs without a shared counter. Zero is the initial value.
+		query_.txn_id = next_txn_id_;
+		next_txn_id_ += static_cast<uint32_t>(config.num_threads);
 		const auto table_size = GetYCSBTableSize(workload_);
 
 		while (unique_keys.size() < YCSB_REQ_PER_TXN) {
@@ -224,17 +231,16 @@ protected:
 		auto start = std::chrono::high_resolution_clock::now();
 		RC rc = {};
 		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
-			YCSB_Request &req = query_.requests[i];
-			YCSB_Table row = {};
-			// 伪代码示例
-			auto ycsb_key = req.key;
-			auto ycsb_handle = ycsb_db->template get_table<YCSB_Table, HeaderPolicy, Table_CHM>("ycsb")
-					->get_row(MakeYCSBKey(ycsb_key));
+			const YCSB_Request &req = query_.requests[i];
+			auto ycsb_handle = ycsb_db->tbl_ycsb_->get_dense_row(MakeYCSBKey(req.key));
+			// Row-level concurrency control, with only the 4-byte txn_id as payload.
+			auto *field = &ycsb_handle.template body<YCSB_Table>()->txn_id;
 			if (req.op == YCSB_OP::READ) {
-				rc = cc_manager_->read(ycsb_handle, row);
-			} else if (req.op == YCSB_OP::UPDATE) {
-				rc = cc_manager_->update(ycsb_handle, row);
+				uint32_t value{};
+				rc = cc_manager_->read_impl(ycsb_handle.header(), field, sizeof(*field), &value);
+				if (rc == RC::OK) read_checksum_ += value;
 			} else {
+				rc = cc_manager_->update_impl(ycsb_handle.header(), field, sizeof(*field), &query_.txn_id);
 			}
 
 			if (rc == RC::ABORT) {

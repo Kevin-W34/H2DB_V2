@@ -45,6 +45,10 @@ public:
 		return dist(rng_);
 	}
 
+	bool Chance(float probability) {
+		return std::uniform_real_distribution<float>(0.0f, 1.0f)(rng_) < probability;
+	}
+
 	/**
 	 * @brief TPC-C 规定的非均匀随机数生成器 (NURand)
 	 * 公式: NURand(A, x, y) = (((random(0, A) | random(x, y)) + C) % (y - x + 1)) + x
