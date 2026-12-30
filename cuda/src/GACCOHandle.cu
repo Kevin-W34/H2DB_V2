@@ -163,7 +163,7 @@ GACCOHandle::GACCOHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMalloc(&stock_scan_temp_storage_,stock_scan_temp_storage_bytes_));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaMalloc(&ycsb_query_d_,batch_size_*sizeof(YCSB_query)));
-		CUDA_CHECK(cudaMalloc(&ycsb_results_d_,batch_size_*sizeof(GACCO_ycsb_result)));
+		output_.allocate(batch_size_);
 
 		CUDA_CHECK(cudaStreamCreate(&ycsb_stream_));
 
@@ -287,7 +287,6 @@ GACCOHandle::~GACCOHandle() {
 		CUDA_CHECK(cudaFree(stock_scan_temp_storage_));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaFree(ycsb_query_d_));
-		CUDA_CHECK(cudaFree(ycsb_results_d_));
 
 		CUDA_CHECK(cudaStreamDestroy(ycsb_stream_));
 
@@ -530,17 +529,17 @@ void GACCOHandle::run(void *gpu_db_handle) {
 		}
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
-		prepare_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256, 256, 0, ycsb_stream_>>>(
-			batch_size_, ycsb_query_d_, ycsb_results_d_,
-			txn_aux_d_, ycsb_db->get_ycsb(),
-			tbl_ycsb_access_table_d_, tbl_ycsb_auxiliary_table_d_);
+		const uint32_t requests = batch_size_ * YCSB_REQ_PER_TXN;
+		output_.begin(ycsb_stream_);
+		prepare_ycsb_kernel<<<(requests + 255) / 256, 256, 0, ycsb_stream_>>>(
+			requests, ycsb_query_d_, tbl_ycsb_access_table_d_, tbl_ycsb_auxiliary_table_d_);
+		CUDA_CHECK(cudaGetLastError());
 		prepare_ycsb_auxiliary();
 		exec_ycsb_kernel<<<(tbl_ycsb_size_ + 255) / 256, 256, 0, ycsb_stream_>>>(
-			batch_size_, ycsb_query_d_, ycsb_results_d_,
-			txn_aux_d_, ycsb_db->get_ycsb(),
-			tbl_ycsb_size_,
-			tbl_ycsb_access_table_d_,
-			tbl_ycsb_auxiliary_table_d_);
+			ycsb_query_d_, output_.device(), ycsb_db->get_ycsb(), tbl_ycsb_size_,
+			tbl_ycsb_access_table_d_, tbl_ycsb_auxiliary_table_d_);
+		CUDA_CHECK(cudaGetLastError());
+		output_.download(ycsb_stream_);
 		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	} else {
 	}
@@ -1590,65 +1589,35 @@ __global__ void exec_payment_customer_kernel(
 }
 
 __global__ void prepare_ycsb_kernel(
-	uint32_t batch_size,
-	YCSB_query *ycsb_query,
-	GACCO_ycsb_result *ycsb_result,
-	GACCO_Txn_Aux *txn_aux,
-	YCSB_Table *tbl_ycsb,
-	GACCO_Access_Table *tbl_ycsb_record,
-	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
-	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-	if (thID < batch_size) {
-		// for (auto i = 0; i < YCSB_REQ_PER_TXN; ++i) {
-		// 	auto id = thID;
-		// 	auto inside_idx = i;
-		// 	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
-		// 	uint32_t offset = 0;
-		// 	if (active.thread_rank() == 0) {
-		// 		offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads());
-		// 	}
-		// 	offset = active.shfl(offset, 0) + active.thread_rank();
-		// 	auto key = ycsb_query[id].requests[inside_idx].key;
-		// 	tbl_ycsb_record->object_ids[offset] = key;
-		// 	tbl_ycsb_record->txn_ids[offset] = thID;
-		// 	atomicAdd(&tbl_ycsb_auxiliary->hist[key], 1);
-		// }
-		auto id = thID / YCSB_REQ_PER_TXN;
-		auto inside_idx = thID % YCSB_REQ_PER_TXN;
-		if (id < batch_size && inside_idx < YCSB_REQ_PER_TXN) {
-			cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
-			uint32_t offset = 0;
-			if (active.thread_rank() == 0) {
-				offset = atomicAdd(&tbl_ycsb_record->num_accesses, active.num_threads());
-			}
-			offset = active.shfl(offset, 0) + active.thread_rank();
-			auto key = ycsb_query[id].requests[inside_idx].key;
-			tbl_ycsb_record->object_ids[offset] = key;
-			tbl_ycsb_record->txn_ids[offset] = thID;
-			atomicAdd(&tbl_ycsb_auxiliary->hist[key], 1);
-		}
-	}
+	uint32_t requests, const YCSB_query *queries,
+	GACCO_Access_Table *records, GACCO_Auxiliary_Table *aux) {
+	const uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+	if (idx >= requests) return;
+	const auto key = queries[idx / YCSB_REQ_PER_TXN].requests[idx % YCSB_REQ_PER_TXN].key;
+	auto active = cooperative_groups::coalesced_threads();
+	uint32_t base = 0;
+	if (active.thread_rank() == 0) base = atomicAdd(&records->num_accesses, active.num_threads());
+	const auto slot = active.shfl(base, 0) + active.thread_rank();
+	records->object_ids[slot] = key;
+	records->txn_ids[slot] = idx;
+	atomicAdd(&aux->hist[key], 1);
 }
 
 __global__ void exec_ycsb_kernel(
-	uint32_t batch_size,
-	YCSB_query *ycsb_query,
-	GACCO_ycsb_result *ycsb_result,
-	GACCO_Txn_Aux *txn_aux,
-	YCSB_Table *tbl_ycsb,
-	size_t tbl_ycsb_size,
-	GACCO_Access_Table *tbl_ycsb_record,
-	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary) {
-	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
-
-	if (thID < tbl_ycsb_size) {
-		auto cnt = 0;
-		while (cnt < tbl_ycsb_auxiliary->hist[thID]) {
-			auto cur = atomicAdd(&tbl_ycsb_auxiliary->offset[thID], 1);
-			auto txn_id_out = tbl_ycsb_record->txn_ids[cur];
-			auto query_id = txn_id_out / YCSB_REQ_PER_TXN;
-			atomicExch(&tbl_ycsb[thID].txn_id, ycsb_query[query_id].txn_id);
-			++cnt;
+	const YCSB_query *queries, YCSBSlot *out, YCSB_Table *table, size_t table_size,
+	const GACCO_Access_Table *records, const GACCO_Auxiliary_Table *aux) {
+	const uint32_t key = blockIdx.x * blockDim.x + threadIdx.x;
+	if (key >= table_size || !aux->hist[key]) return;
+	// One owner per record. The two radix sorts order its queue by request ID.
+	const auto start = aux->offset[key];
+	for (uint32_t j = 0; j < aux->hist[key]; ++j) {
+		const uint32_t idx = records->txn_ids[start + j];
+		const auto &q = queries[idx / YCSB_REQ_PER_TXN];
+		if (q.requests[idx % YCSB_REQ_PER_TXN].op == YCSB_OP::READ) {
+			out[idx] = {table[key].txn_id, YCSBState::Read};
+		} else {
+			table[key].txn_id = q.write_value;
+			out[idx] = {q.write_value, YCSBState::Updated};
 		}
 	}
 }

@@ -49,6 +49,7 @@ LTPGHandle::LTPGHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMalloc(&tbl_stock_marker_d_, tbl_stock_size_ * sizeof(LTPG_Conflict_Marker)));
 		CUDA_CHECK(cudaMalloc(&tbl_item_marker_d_, tbl_item_size_ * sizeof(LTPG_Conflict_Marker)));
 	} else if (config_.benchmark == YCSB) {
+		output_.allocate(batch_size_);
 		CUDA_CHECK(cudaMalloc(&ycsb_query_d_, batch_size_ * sizeof(YCSB_query)));
 		CUDA_CHECK(cudaMalloc(&tbl_ycsb_marker_d_, tbl_ycsb_size_ * sizeof(LTPG_Conflict_Marker)));
 		CUDA_CHECK(cudaMalloc(&ycsb_results_d_, batch_size_ * sizeof(LTPG_ycsb_result)));
@@ -323,10 +324,11 @@ void LTPGHandle::run(void *gpu_db_handle) {
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
 
+		output_.begin(exec_stream_);
 		ltpg_execute_ycsb_kernel<<<(batch_size_ + 255) / 256,256,0,exec_stream_>>>(
 			ycsb_db->get_ycsb(), batch_size_,
 			ycsb_query_d_, ycsb_results_d_,
-			txn_aux_d_, tbl_ycsb_marker_d_);
+			txn_aux_d_, tbl_ycsb_marker_d_, output_.device());
 		ltpg_validate_ycsb_kernel<<<(batch_size_ + 255) / 256,256,0,exec_stream_>>>(
 			ycsb_db->get_ycsb(), batch_size_,
 			ycsb_query_d_, ycsb_results_d_,
@@ -334,7 +336,9 @@ void LTPGHandle::run(void *gpu_db_handle) {
 		ltpg_commit_ycsb_kernel<<<(batch_size_ + 255) / 256,256,0,exec_stream_>>>(
 			ycsb_db->get_ycsb(), batch_size_,
 			ycsb_query_d_, ycsb_results_d_,
-			txn_aux_d_, tbl_ycsb_marker_d_);
+			txn_aux_d_, tbl_ycsb_marker_d_, output_.device());
+		CUDA_CHECK(cudaGetLastError());
+		output_.download(exec_stream_);
 		CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 	} else {
 	}
@@ -1356,11 +1360,11 @@ __global__ void ltpg_execute_ycsb_kernel(
 	YCSB_query *ycsb_queries,
 	LTPG_ycsb_result *ycsb_results,
 	LTPG_Txn_Aux *result,
-	LTPG_Conflict_Marker *ycsb_cm) {
+	LTPG_Conflict_Marker *ycsb_cm, YCSBSlot *out) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
 	if (thID >= batch_size) return;
 
-	auto txn_id = ycsb_queries[thID].txn_id;
+	const uint32_t txn_id = thID;
 
 	for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 		auto key = ycsb_queries[thID].requests[i].key;
@@ -1369,6 +1373,7 @@ __global__ void ltpg_execute_ycsb_kernel(
 		int idx = key;
 
 		if (type == YCSB_OP::READ) {
+			out[thID * YCSB_REQ_PER_TXN + i] = {ycsb_table[idx].txn_id, YCSBState::Read};
 			ltpg_read_conflict_marker(idx, ycsb_cm, txn_id);
 		} else if (type == YCSB_OP::UPDATE) {
 			ltpg_write_conflict_marker(idx, ycsb_cm, txn_id);
@@ -1386,12 +1391,12 @@ __global__ void ltpg_validate_ycsb_kernel(
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
 	if (thID >= batch_size) return;
 
-	auto txn_id = ycsb_queries[thID].txn_id;
+	const uint32_t txn_id = thID;
 
 	for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
 		auto key = ycsb_queries[thID].requests[i].key;
 		auto type = ycsb_queries[thID].requests[i].op;
-		if (key < LTPG_POPULAR_RANGE)continue;
+		// Blind overwrites require validation for every key, including hot rows.
 		int idx = key;
 
 		auto w_marked_id = ycsb_cm[idx].w_txn_id_;
@@ -1418,7 +1423,7 @@ __global__ void ltpg_commit_ycsb_kernel(
 	YCSB_query *ycsb_queries,
 	LTPG_ycsb_result *ycsb_results,
 	LTPG_Txn_Aux *result,
-	LTPG_Conflict_Marker *ycsb_cm) {
+	LTPG_Conflict_Marker *ycsb_cm, YCSBSlot *out) {
 	auto thID = threadIdx.x + blockIdx.x * blockDim.x;
 	if (thID >= batch_size) return;
 
@@ -1433,16 +1438,15 @@ __global__ void ltpg_commit_ycsb_kernel(
 	atomicAdd(&result[0].commit_cnt, commit);
 	atomicAdd(&result[0].abort_cnt, abort);
 
-	if (res) {
-		for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
-			if (ycsb_queries[thID].requests[i].op == YCSB_OP::UPDATE) {
-				int idx = ycsb_queries[thID].requests[i].key;
-				if (idx > LTPG_POPULAR_RANGE) {
-					ycsb_table[idx].txn_id = ycsb_queries[thID].txn_id;
-				} else {
-					atomicExch(&ycsb_table[idx].txn_id, ycsb_queries[thID].txn_id);
-				}
-			}
+	const auto &q = ycsb_queries[thID];
+	for (int i = 0; i < YCSB_REQ_PER_TXN; ++i) {
+		auto &slot = out[thID * YCSB_REQ_PER_TXN + i];
+		if (!res) {
+			slot = {0, YCSBState::Aborted};
+		} else if (q.requests[i].op == YCSB_OP::UPDATE) {
+			// WAW validation leaves at most one committed writer per key.
+			ycsb_table[q.requests[i].key].txn_id = q.write_value;
+			slot = {q.write_value, YCSBState::Updated};
 		}
 	}
 }

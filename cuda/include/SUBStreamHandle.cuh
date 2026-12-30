@@ -14,6 +14,7 @@
 #include "tpcc_query.h"
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
+#include "YCSBOutput.cuh"
 #include "experiment_config.h"
 
 void PrintGpuMemoryUsage();
@@ -45,10 +46,6 @@ struct alignas(16) SUBStream_payment_result {
 	double c_balance;
 	double c_ytd_payment;
 	uint32_t c_id;
-};
-
-struct alignas(16) SUBStream_ycsb_result {
-	uint32_t txn_id;
 };
 
 struct alignas(16) SUBStream_Result {
@@ -155,22 +152,9 @@ struct alignas(16) SUBStream_stock_update_tuple {
 };
 
 struct alignas(16) SUBStream_ycsb_update_tuple {
-	uint32_t txn_id;
-#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
-	// Uses existing alignment padding; all requests remain in the sorted stream.
-	uint32_t is_update{0};
-#endif
-
-	// 构造函数
-	__host__ __device__
-	SUBStream_ycsb_update_tuple() : txn_id(0) {
-	}
-
-	// 构造函数 - 便于初始化
-	__host__ __device__
-	SUBStream_ycsb_update_tuple(uint32_t q)
-		: txn_id(q) {
-	}
+	uint32_t request_id;
+	uint32_t write_value;
+	uint32_t is_update;
 };
 
 class SUBStreamHandle {
@@ -189,7 +173,10 @@ public:
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
 
+	const YCSBSlot *ycsb_results() const { return output_.data(); }
+
 private:
+	YCSBOutput output_;
 	WorkloadConfig config_;
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	uint8_t *txn_valid_h_{nullptr}; // pinned; frozen for CPU updates after validation
@@ -324,14 +311,10 @@ private:
 	size_t stock_scan_temp_storage_bytes_ = 0;
 
 	YCSB_query *ycsb_query_h_{nullptr};
-	YCSB_query *ycsb_query_filter_h_{nullptr};
 	YCSB_query *ycsb_query_d_{nullptr};
-	SUBStream_ycsb_result *ycsb_results_d_{nullptr};
-	SUBStream_ycsb_result *ycsb_results_h_{nullptr};
 
 	uint32_t *ycsb_update_keys_d_{nullptr};
 	uint32_t *ycsb_update_keys_d_sorted_{nullptr};
-	uint32_t *ycsb_update_keys_h_sorted_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_d_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_d_sorted_{nullptr};
 	SUBStream_ycsb_update_tuple *ycsb_update_results_h_sorted_{nullptr};
@@ -538,7 +521,7 @@ private:
 #endif
 #endif
 		bytes += batch_size_ * sizeof(YCSB_query);
-		bytes += batch_size_ * sizeof(SUBStream_ycsb_result);
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(YCSBSlot);
 
 		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t); // ycsb_update_keys_d_
 		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t); // ycsb_update_keys_d_sorted_
@@ -963,8 +946,6 @@ __global__ void mask_ycsb_popular_key_kernel(
 __global__ void flatten_ycsb_updates_kernel(
 	int batch_size,
 	YCSB_query *ycsb_query,
-	SUBStream_ycsb_result *ycsb_results,
-	SUBStream_Txn_Aux *txn_aux,
 	uint32_t *out_keys,
 	SUBStream_ycsb_update_tuple *out_vals);
 
@@ -975,6 +956,7 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	uint32_t *counts_filter,
 	uint32_t *offsets,
 	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
+	YCSBSlot *out,
 	YCSB_Table *ycsb_table
 #if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
     , const int32_t *shard_slots

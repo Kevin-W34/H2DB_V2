@@ -54,3 +54,10 @@ target_include_directories(H2DB PUBLIC
         include/tests
         include/interface
         data)
+
+# Explicit, untimed correctness replay against the same CPU and GPU executors.
+file(GLOB CHECK_CC_SOURCES src/cc/*.cpp)
+add_executable(ycsb_check EXCLUDE_FROM_ALL validation/ycsb_check.cpp
+        src/system/worker.cpp src/system/workload.cpp src/utils/print.cpp ${CHECK_CC_SOURCES})
+target_include_directories(ycsb_check PRIVATE $<TARGET_PROPERTY:H2DB,INCLUDE_DIRECTORIES>)
+target_link_libraries(ycsb_check PRIVATE TBB::tbb h2db_experiment_options GPULibrary)

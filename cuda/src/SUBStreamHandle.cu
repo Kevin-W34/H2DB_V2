@@ -307,11 +307,9 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 #ifndef ENABLE_CPU
 		std::cout << "  [SUBStreamHandle] disable sssr" << std::endl;
 #endif
-		CUDA_CHECK(cudaMallocHost(&ycsb_query_filter_h_, batch_size_ * sizeof(YCSB_query)));
 		CUDA_CHECK(cudaMalloc(&ycsb_query_d_, batch_size_ * sizeof(YCSB_query)));
-		CUDA_CHECK(cudaMalloc(&ycsb_results_d_, batch_size_ * sizeof(SUBStream_ycsb_result)));
+		output_.allocate(batch_size_, true);
 
-		ycsb_results_h_ = new SUBStream_ycsb_result[batch_size_];
 		CUDA_CHECK(cudaStreamCreate(&ycsb_stream_));
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
 		const size_t shards = (tbl_ycsb_size + H2DB_YCSB_MIGRATION_SHARD_ROWS - 1) / H2DB_YCSB_MIGRATION_SHARD_ROWS;
@@ -335,7 +333,6 @@ SUBStreamHandle::SUBStreamHandle(const WorkloadConfig &config)
 
 		CUDA_CHECK(cudaMalloc(&ycsb_update_keys_d_, batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_update_keys_d_sorted_, batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t)));
-		CUDA_CHECK(cudaMallocHost(&ycsb_update_keys_h_sorted_, batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t)));
 		CUDA_CHECK(cudaMalloc(&ycsb_update_results_d_,
 							  batch_size_ * YCSB_REQ_PER_TXN * sizeof(SUBStream_ycsb_update_tuple)));
 		CUDA_CHECK(cudaMalloc(&ycsb_update_results_d_sorted_,
@@ -517,11 +514,8 @@ SUBStreamHandle::~SUBStreamHandle()
 	}
 	else if (config_.benchmark == YCSB)
 	{
-		CUDA_CHECK(cudaFreeHost(ycsb_query_filter_h_));
 		CUDA_CHECK(cudaFree(ycsb_query_d_));
-		CUDA_CHECK(cudaFree(ycsb_results_d_));
 
-		delete[] ycsb_results_h_;
 
 		CUDA_CHECK(cudaStreamDestroy(ycsb_stream_));
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
@@ -539,7 +533,6 @@ SUBStreamHandle::~SUBStreamHandle()
 
 		CUDA_CHECK(cudaFree(ycsb_update_keys_d_));
 		CUDA_CHECK(cudaFree(ycsb_update_keys_d_sorted_));
-		CUDA_CHECK(cudaFreeHost(ycsb_update_keys_h_sorted_));
 		CUDA_CHECK(cudaFree(ycsb_update_results_d_));
 		CUDA_CHECK(cudaFree(ycsb_update_results_d_sorted_));
 		CUDA_CHECK(cudaFreeHost(ycsb_update_results_h_sorted_));
@@ -1588,7 +1581,6 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 
 void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 {
-#if H2DB_SUBSTREAM_ENABLE_SERIALIZATION
 #ifdef ENABLE_CPU
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	current_ycsb_profile_.has_copy_wait = true;
@@ -1607,42 +1599,87 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 	uint32_t offloaded_hot_keys = 0;
 	uint32_t offloaded_accesses = 0;
 #endif
-	auto offset = 0;
-	for (auto i = 0; i < ycsb_num_unique_out_h_[0]; ++i)
-	{
-		auto filter_count = ycsb_unique_keys_counts_out_filter_h_[i];
-		auto real_count = ycsb_unique_keys_counts_out_h_[i];
-#if !H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT || H2DB_YCSB_MIGRATION_FULL_ROWS
-		if (filter_count != 0)
-		{
-			offset += real_count;
-			continue;
-		}
-#endif
-#ifdef SUBSTREAM_YCSB_BREAKDOWN
-		if (filter_count == 0) {
-			++offloaded_hot_keys;
-			offloaded_accesses += real_count;
-		}
-#endif
-		auto key = ycsb_unique_keys_out_h_[i];
+	auto *cpu_out = output_.cpu();
 #if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
-		// Stable radix sort preserves the original request/transaction order.
-		// Only the final accepted result is observable in the committed executor.
-		for (uint32_t j = real_count; j > 0; --j) {
-			const auto txn_id = ycsb_update_results_h_sorted_[offset + j - 1].txn_id;
-			ycsb_db->record_shard_version(key, txn_id);
-			break;
-		}
-		offset += real_count;
+	auto *mirror = ycsb_db->shard_versions;
+#if !H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+	// Expose the host view once before workers write disjoint rows.
+	auto *rows = ycsb_db->get_ycsb_cpu();
+#endif
 #else
-		for (auto j = 0; j < real_count; ++j)
-		{
-			auto txn_id = ycsb_update_results_h_sorted_[offset++].txn_id;
-			ycsb_db->get_ycsb_cpu()[key].txn_id = txn_id;
+	auto *rows = ycsb_db->get_ycsb_cpu();
+#endif
+	auto execute = [&](uint32_t first, uint32_t end) {
+		uint32_t offset = 0;
+		for (uint32_t i = 0; i < ycsb_num_unique_out_h_[0]; ++i) {
+			const auto key = ycsb_unique_keys_out_h_[i];
+			const auto count = ycsb_unique_keys_counts_out_h_[i];
+			const auto *segment = ycsb_update_results_h_sorted_ + offset;
+			offset += count;
+			if (key < first || key >= end) continue;
+			const bool hot = ycsb_unique_keys_counts_out_filter_h_[i] == 0;
+			uint32_t current = 0;
+			bool dirty = false;
+			if (!hot) {
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && H2DB_YCSB_MIGRATION_FULL_ROWS
+				continue; // Whole rows migrate on ownership change.
+#else
+				// Mirror only the last GPU write. A trailing read cannot change state.
+				for (uint32_t j = count; j > 0; --j) {
+					if (!segment[j - 1].is_update) continue;
+					current = segment[j - 1].write_value;
+					dirty = true;
+					break;
+				}
+#endif
+			} else {
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
+				current = mirror[key];
+#else
+				current = rows[key].txn_id;
+#endif
+				for (uint32_t j = 0; j < count; ++j) {
+					const auto &r = segment[j];
+					if (r.is_update) {
+						current = r.write_value;
+						dirty = true;
+					}
+					cpu_out[r.request_id] = {current, r.is_update ? YCSBState::Updated : YCSBState::Read};
+				}
+			}
+			if (!dirty) continue;
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
+#if H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+			ycsb_db->record_shard_version(key, current);
+#else
+			mirror[key] = current;
+			rows[key].txn_id = current;
+#endif
+#else
+			rows[key].txn_id = current;
+#endif
 		}
+	};
+#if H2DB_SUBSTREAM_ENABLE_SERIALIZATION
+	execute(0, tbl_ycsb_size);
+#else
+	launch_segmented_threads(tbl_ycsb_size, default_cpu_worker_count(), execute);
+#endif
+#if !H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT || defined(SUBSTREAM_YCSB_BREAKDOWN)
+	for (uint32_t i = 0; i < ycsb_num_unique_out_h_[0]; ++i) {
+		if (ycsb_unique_keys_counts_out_filter_h_[i]) continue;
+#ifdef SUBSTREAM_YCSB_BREAKDOWN
+		++offloaded_hot_keys;
+		offloaded_accesses += ycsb_unique_keys_counts_out_h_[i];
+#endif
+#if !H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+		// Legacy per-key routing can change every batch.
+		const auto key = ycsb_unique_keys_out_h_[i];
+		CUDA_CHECK(cudaMemcpyAsync(&ycsb_db->get_ycsb()[key].txn_id, &rows[key].txn_id,
+		                           sizeof(uint32_t), cudaMemcpyHostToDevice, ycsb_stream_));
 #endif
 	}
+#endif
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	current_ycsb_profile_.t_cpu_assist_end = std::chrono::high_resolution_clock::now();
 	current_ycsb_profile_.cpu_assist_us += static_cast<double>(
@@ -1652,87 +1689,6 @@ void SUBStreamHandle::ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db)
 	current_ycsb_profile_.offloaded_hot_keys = offloaded_hot_keys;
 	current_ycsb_profile_.offloaded_accesses = offloaded_accesses;
 #endif
-#endif
-#endif
-
-#if !H2DB_SUBSTREAM_ENABLE_SERIALIZATION
-#ifdef ENABLE_CPU
-#ifdef SUBSTREAM_YCSB_BREAKDOWN
-	current_ycsb_profile_.has_copy_wait = true;
-	current_ycsb_profile_.t_copy_wait_start = std::chrono::high_resolution_clock::now();
-#endif
-	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
-#ifdef SUBSTREAM_YCSB_BREAKDOWN
-	current_ycsb_profile_.t_copy_wait_end = std::chrono::high_resolution_clock::now();
-	current_ycsb_profile_.copy_wait_us += static_cast<double>(
-		std::chrono::duration_cast<std::chrono::microseconds>(
-			current_ycsb_profile_.t_copy_wait_end - current_ycsb_profile_.t_copy_wait_start)
-			.count());
-	current_ycsb_profile_.num_unique = ycsb_num_unique_out_h_[0];
-	current_ycsb_profile_.has_cpu_assist = true;
-	current_ycsb_profile_.t_cpu_assist_start = std::chrono::high_resolution_clock::now();
-	uint32_t offloaded_hot_keys = 0;
-	uint32_t offloaded_accesses = 0;
-#endif
-
-	const uint32_t worker_count = std::min<uint32_t>(
-		static_cast<uint32_t>(tbl_ycsb_size), default_cpu_worker_count());
-	auto *tbl_ycsb = ycsb_db->get_ycsb_cpu();
-
-	launch_segmented_threads(static_cast<uint32_t>(tbl_ycsb_size), worker_count,
-							 [&](uint32_t row_begin, uint32_t row_end)
-							 {
-								 uint32_t offset = 0;
-								 for (uint32_t i = 0; i < ycsb_num_unique_out_h_[0]; ++i)
-								 {
-									 const uint32_t filter_count = ycsb_unique_keys_counts_out_filter_h_[i];
-									 const uint32_t real_count = ycsb_unique_keys_counts_out_h_[i];
-									 const uint32_t key = ycsb_unique_keys_out_h_[i];
-									 const bool is_hot_key = filter_count == 0;
-									 const bool in_range = key >= row_begin && key < row_end;
-
-#ifdef SUBSTREAM_YCSB_BREAKDOWN
-									 if (is_hot_key && row_begin == 0)
-									 {
-										 ++offloaded_hot_keys;
-										 offloaded_accesses += real_count;
-									 }
-#endif
-
-#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
-									 // Mirror cold GPU-owned keys as well, matching the serial path.
-									 if (!in_range)
-#else
-									 if (!is_hot_key || !in_range)
-#endif
-									 {
-										 offset += real_count;
-										 continue;
-									 }
-
-									 for (uint32_t j = 0; j < real_count; ++j)
-									 {
-										 const uint32_t txn_id = ycsb_update_results_h_sorted_[offset++].txn_id;
-#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT && !H2DB_YCSB_MIGRATION_FULL_ROWS
-										 ycsb_db->record_shard_version(key, txn_id);
-#else
-										 tbl_ycsb[key].txn_id = txn_id;
-#endif
-									 }
-								 }
-							 });
-
-#ifdef SUBSTREAM_YCSB_BREAKDOWN
-	current_ycsb_profile_.t_cpu_assist_end = std::chrono::high_resolution_clock::now();
-	current_ycsb_profile_.cpu_assist_us += static_cast<double>(
-		std::chrono::duration_cast<std::chrono::microseconds>(
-			current_ycsb_profile_.t_cpu_assist_end - current_ycsb_profile_.t_cpu_assist_start)
-			.count());
-	current_ycsb_profile_.offloaded_hot_keys = offloaded_hot_keys;
-	current_ycsb_profile_.offloaded_accesses = offloaded_accesses;
-#endif
-#endif
-
 #endif
 }
 
@@ -1747,13 +1703,13 @@ void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db)
 	flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256, 256, 0, ycsb_stream_>>>(
 		batch_size_ * YCSB_REQ_PER_TXN,
 		ycsb_query_d_,
-		ycsb_results_d_,
-		txn_aux_d_, ycsb_update_keys_d_,
+		ycsb_update_keys_d_,
 		ycsb_update_results_d_);
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	CUDA_CHECK(cudaEventRecord(ycsb_profile_flatten_end_, ycsb_stream_));
 #endif
 #endif
+	output_.begin(ycsb_stream_);
 	prepare_ycsb_kernel();
 
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
@@ -1797,7 +1753,7 @@ void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db)
 		ycsb_num_unique_out_d_, ycsb_unique_keys_out_d_,
 		ycsb_unique_keys_counts_out_d_, ycsb_unique_keys_counts_out_filter_d_,
 		ycsb_offsets_d_,
-		ycsb_update_results_d_sorted_, ycsb_db->get_ycsb()
+		ycsb_update_results_d_sorted_, output_.device(), ycsb_db->get_ycsb()
 #if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
         , ycsb_db->ooc_slots_d
 #endif
@@ -1826,6 +1782,7 @@ void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db)
 #endif
 #endif
 
+	output_.download(ycsb_stream_);
 	ycsb_async_cpu_process(ycsb_db);
 
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
@@ -1833,6 +1790,7 @@ void SUBStreamHandle::ycsb_async_gpu_process(YCSBGPUDatabase *ycsb_db)
 		auto sync_start = std::chrono::high_resolution_clock::now();
 #endif
 		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
+	output_.merge_cpu();
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 		current_ycsb_profile_.sync_us += static_cast<double>(
 			std::chrono::duration_cast<std::chrono::microseconds>(
@@ -1939,8 +1897,7 @@ void SUBStreamHandle::detect_ycsb()
 	flatten_ycsb_updates_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256, 256, 0, ycsb_stream_>>>(
 		batch_size_ * YCSB_REQ_PER_TXN,
 		ycsb_query_d_,
-		ycsb_results_d_,
-		txn_aux_d_, ycsb_update_keys_d_,
+		ycsb_update_keys_d_,
 		ycsb_update_results_d_);
 #ifdef SUBSTREAM_YCSB_BREAKDOWN
 	CUDA_CHECK(cudaEventRecord(ycsb_profile_flatten_end_, ycsb_stream_));
@@ -2576,8 +2533,6 @@ __global__ void mask_ycsb_popular_key_kernel(
 __global__ void flatten_ycsb_updates_kernel(
 	int batch_size,
 	YCSB_query *ycsb_query,
-	SUBStream_ycsb_result *ycsb_results,
-	SUBStream_Txn_Aux *txn_aux,
 	uint32_t *out_keys,
 	SUBStream_ycsb_update_tuple *out_vals)
 {
@@ -2590,13 +2545,8 @@ __global__ void flatten_ycsb_updates_kernel(
 	uint32_t req_idx = idx % YCSB_REQ_PER_TXN;
 
 	YCSB_Request req = ycsb_query[txn_idx].requests[req_idx];
-	auto txn_id = ycsb_query[txn_idx].txn_id;
-
 	out_keys[idx] = req.key;
-	out_vals[idx].txn_id = txn_id;
-#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
-	out_vals[idx].is_update = req.op == YCSB_OP::UPDATE ? 1u : 0u;
-#endif
+	out_vals[idx] = {idx, ycsb_query[txn_idx].write_value, req.op == YCSB_OP::UPDATE};
 }
 
 __global__ void SUBStream_execute_ycsb_kernel(
@@ -2606,6 +2556,7 @@ __global__ void SUBStream_execute_ycsb_kernel(
 	uint32_t *counts_filter,
 	uint32_t *offsets,
 	SUBStream_ycsb_update_tuple *sorted_ycsb_vals,
+	YCSBSlot *out,
 	YCSB_Table *ycsb_table
 #if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
     , const int32_t *shard_slots
@@ -2641,49 +2592,50 @@ __global__ void SUBStream_execute_ycsb_kernel(
         }
 #endif
 
-		if (filter_count > 0 && count == 1 && row_id != 0xffffffff
-		)
-		{
-			ycsb_table[row_id].txn_id = sorted_ycsb_vals[offset_start].txn_id;
+		if (filter_count && count == 1 && row_id != 0xffffffffu) {
+			const auto r = sorted_ycsb_vals[offset_start];
+			if (r.is_update) {
+				ycsb_table[row_id].txn_id = r.write_value;
+				out[r.request_id] = {r.write_value, YCSBState::Updated};
+			} else {
+				out[r.request_id] = {ycsb_table[row_id].txn_id, YCSBState::Read};
+			}
 		}
 	}
 
-	cooperative_groups::thread_block_tile<32> warp =
-		cooperative_groups::tiled_partition<32>(cooperative_groups::this_thread_block());
-
-	auto res = warp.ballot(count > 1 && row_id != 0xffffffff && filter_count > 0);
-	while (res > 0)
-	{
-		auto task_rank = __ffs(res) - 1;
-		auto cur_row_id = warp.shfl(row_id, task_rank);
-		auto cur_count = warp.shfl(count, task_rank);
-		auto cur_offset_start = warp.shfl(offset_start, task_rank);
-
-		uint32_t last_txn_id{0};
-
-		for (int i = laneID; i < cur_count; i += 32)
-		{
-			auto val = sorted_ycsb_vals[cur_offset_start + i];
-			last_txn_id = last_txn_id > val.txn_id ? last_txn_id : val.txn_id;
-		}
-
-		for (int offset = 16; offset > 0; offset /= 2)
-		{
-			// 获取 warp 中偏移 offset 处的线程的值
-			auto other_txn_id = warp.shfl_down(last_txn_id, offset);
-			// 如果对方的值更大，则更新自己的值
-			if (other_txn_id > last_txn_id)
-			{
-				last_txn_id = other_txn_id;
+	auto warp = cooperative_groups::tiled_partition<32>(cooperative_groups::this_thread_block());
+	auto pending = warp.ballot(count > 1 && row_id != 0xffffffffu && filter_count);
+	while (pending) {
+		const int task = __ffs(pending) - 1;
+		const auto key = warp.shfl(row_id, task);
+		const auto size = warp.shfl(count, task);
+		const auto begin = warp.shfl(offset_start, task);
+		// Stable sort orders each key by the original transaction sequence.
+		// The closest preceding writer in this tile wins, else use the carry.
+		uint32_t current = 0;
+		if (laneID == 0 && !sorted_ycsb_vals[begin].is_update)
+			current = ycsb_table[key].txn_id;
+		current = warp.shfl(current, 0);
+		bool dirty = false;
+		for (uint32_t j = 0; j < size; j += 32) {
+			const bool valid = j + laneID < size;
+			SUBStream_ycsb_update_tuple r{};
+			if (valid) r = sorted_ycsb_vals[begin + j + laneID];
+			const uint32_t writers = warp.ballot(valid && r.is_update);
+			const uint32_t earlier = writers & ((1u << laneID) - 1u);
+			const auto previous = warp.shfl(r.write_value, earlier ? 31 - __clz(earlier) : 0);
+			if (valid) {
+				out[r.request_id] = r.is_update
+					? YCSBSlot{r.write_value, YCSBState::Updated}
+					: YCSBSlot{earlier ? previous : current, YCSBState::Read};
+			}
+			if (writers) {
+				current = warp.shfl(r.write_value, 31 - __clz(writers));
+				dirty = true;
 			}
 		}
-
-		if (laneID == 0)
-		{
-			ycsb_table[cur_row_id].txn_id = last_txn_id;
-		}
-
-		res &= ~(1u << task_rank);
+		if (laneID == 0 && dirty) ycsb_table[key].txn_id = current;
+		pending &= ~(1u << task);
 	}
 }
 

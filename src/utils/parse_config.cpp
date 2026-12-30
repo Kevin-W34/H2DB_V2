@@ -20,7 +20,8 @@ void print_help() {
 			<< "  --batch-size <int>      Set GPU batch size (default: 8192)" << std::endl
 			<< "  --txn-rate <float>      TPC-C NewOrder fraction in [0,1] (default: 0.5)" << std::endl
 			<< "  --txn-dist <float>      Set distribution of transactions (default: 0.5)" << std::endl
-			<< "  --read-ratio <float>    Set read reatio (default: 0.5)" << std::endl
+			<< "  --read-ratio <float>    Set read ratio (default: 0.1)" << std::endl
+			<< "  --ycsb-seed <uint>      YCSB worker seed base (0: random)" << std::endl
 			<< "  --help                  Show this help message" << std::endl;
 }
 
@@ -73,6 +74,12 @@ WorkloadConfig parse_config(int argc, char **argv) {
 				std::cerr << "--txn-rate must be in [0,1]" << std::endl;
 				std::exit(EXIT_FAILURE);
 			}
+		} else if (arg == "--ycsb-seed") {
+			if (++i == argc) {
+				std::cerr << "Missing --ycsb-seed value" << std::endl;
+				std::exit(EXIT_FAILURE);
+			}
+			config.ycsb_seed = std::stoul(argv[i]);
 		} else if (arg == "--txn-dist") {
 			if (i + 1 < argc) config.txn_dist = std::stof(argv[++i]);
 		} else if (arg == "--read-ratio") {

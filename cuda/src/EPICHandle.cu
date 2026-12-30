@@ -178,9 +178,8 @@ EPICHandle::EPICHandle(const WorkloadConfig &config)
 		CUDA_CHECK(cudaMalloc(&stock_scan_temp_storage_,stock_scan_temp_storage_bytes_));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaMalloc(&ycsb_query_d_,batch_size_*sizeof(YCSB_query)));
-		CUDA_CHECK(cudaMalloc(&ycsb_results_d_,batch_size_*sizeof(EPIC_ycsb_result)));
+		output_.allocate(batch_size_);
 
-		ycsb_results_h_ = new EPIC_ycsb_result[batch_size_];
 
 		CUDA_CHECK(cudaStreamCreate(&ycsb_stream_));
 
@@ -303,8 +302,6 @@ EPICHandle::~EPICHandle() {
 		CUDA_CHECK(cudaFree(stock_scan_temp_storage_));
 	} else if (config_.benchmark == YCSB) {
 		CUDA_CHECK(cudaFree(ycsb_query_d_));
-		delete[]ycsb_results_h_;
-		CUDA_CHECK(cudaFree(ycsb_results_d_));
 
 		CUDA_CHECK(cudaStreamDestroy(ycsb_stream_));
 
@@ -460,22 +457,25 @@ void EPICHandle::run(void *gpu_db_handle) {
 	} else if (config_.benchmark == YCSB) {
 		auto ycsb_db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
 
-		mark_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-			batch_size_ * YCSB_REQ_PER_TXN,
-			ycsb_query_d_,
-			ycsb_results_d_, txn_aux_d_,
-			ycsb_keys_d_, ycsb_flag_d_, ycsb_versions_d_);
-		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
-
+		const uint32_t n = batch_size_ * YCSB_REQ_PER_TXN;
+		const auto blocks = (n + 255) / 256;
+		output_.begin(ycsb_stream_);
+		mark_ycsb_kernel<<<blocks, 256, 0, ycsb_stream_>>>(
+			n, ycsb_query_d_, ycsb_keys_d_, ycsb_versions_d_);
+		CUDA_CHECK(cudaGetLastError());
 		prepare_ycsb_kernel();
-
-		execute_ycsb_kernel<<<(batch_size_ * YCSB_REQ_PER_TXN + 255) / 256,256,0,ycsb_stream_>>>(
-			batch_size_ * YCSB_REQ_PER_TXN,
-			ycsb_query_d_,
-			ycsb_results_d_,
-			ycsb_versions_d_sorted_, ycsb_scratchpad_d_,
-			ycsb_access_plan_d_, ycsb_keys_d_sorted_, ycsb_db->get_ycsb());
-
+		// All writes are blind. Materialize their versions before resolving
+		// reads, and preserve the batch-start table until all reads finish.
+		fill_ycsb_versions<<<blocks, 256, 0, ycsb_stream_>>>(
+			n, ycsb_query_d_, ycsb_access_plan_d_, ycsb_scratchpad_d_);
+		CUDA_CHECK(cudaGetLastError());
+		execute_ycsb_kernel<<<blocks, 256, 0, ycsb_stream_>>>(
+			n, ycsb_access_plan_d_, ycsb_scratchpad_d_, ycsb_db->get_ycsb(), output_.device());
+		CUDA_CHECK(cudaGetLastError());
+		publish_ycsb_versions<<<blocks, 256, 0, ycsb_stream_>>>(
+			n, ycsb_access_plan_d_, ycsb_scratchpad_d_, ycsb_db->get_ycsb());
+		CUDA_CHECK(cudaGetLastError());
+		output_.download(ycsb_stream_);
 		CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 	} else {
 	}
@@ -1362,137 +1362,53 @@ __global__ void execute_stock_kernel(
 }
 
 __global__ void mark_ycsb_kernel(
-	uint32_t batch_size,
-	YCSB_query *query,
-	EPIC_ycsb_result *ycsb_results,
-	EPIC_Txn_Aux *txn_aux,
-	uint32_t *out_keys,
-	uint32_t *out_flags,
-	EPIC_ycsb_version *out_vals) {
-	// 计算全局线程索引，每个线程处理一个请求
-	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
-
-	if (idx >= batch_size) return;
-
-	uint32_t txn_id = idx / YCSB_REQ_PER_TXN;
-	uint32_t req_idx = idx % YCSB_REQ_PER_TXN;
-
-	// 根据具体 YCSB_query 定义，这里可能需要调整访问方式
-	auto request_key = query[txn_id].requests[req_idx].key;
-	auto request_op = query[txn_id].requests[req_idx].op;
-
-	// 设置 Key 用于后续排序
-	out_keys[idx] = request_key;
-
-	bool is_write = request_op == YCSB_OP::UPDATE;
-	out_flags[idx] = is_write ? 1 : 0;
-
-	// 设置 Version 信息，用于后续携带 txn_id 和 idx
-	out_vals[idx].op = is_write ? WRITE : READ;
-	out_vals[idx].txn_id = txn_id;
-	out_vals[idx].query_offset = idx;
+	uint32_t n, const YCSB_query *queries, uint32_t *keys, EPIC_ycsb_version *versions) {
+	const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+	if (i >= n) return;
+	const auto t = i / YCSB_REQ_PER_TXN;
+	const auto &request = queries[t].requests[i % YCSB_REQ_PER_TXN];
+	keys[i] = request.key;
+	versions[i] = {request.op == YCSB_OP::UPDATE ? WRITE : READ, t, i};
 }
 
 __global__ void generate_ycsb_plan_kernel(
-	uint32_t num_items,
-	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
-	uint32_t *writes_before, // ExclusiveSum 的结果
-	uint32_t *glb_offsets,
-	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
-	EPIC_ycsb_version *sorted_vals,
-	EPIC_Access_Plan *out_plan) {
-	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
-	if (idx >= num_items) return;
+	uint32_t n, const uint32_t *flags, const uint32_t *writes_before, const uint32_t *offsets,
+	const uint32_t *keys, const EPIC_ycsb_version *versions, EPIC_Access_Plan *plans) {
+	const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+	if (i >= n) return;
+	// Keep plans in key-sorted order. Only result addresses use query_offset.
+	auto &plan = plans[i];
+	plan.txn_id = versions[i].txn_id;
+	plan.query_offset = versions[i].query_offset;
+	plan.key = keys[i];
+	plan.is_write = flags[i] != 0;
+	plan.is_read_initial = !plan.is_write && writes_before[i] == 0;
+	plan.version_index = plan.is_write ? offsets[i] : (plan.is_read_initial ? 0 : offsets[i] - 1);
+}
 
-	// 读取扫描阶段计算出的依赖信息
-	auto is_write = sorted_flags[idx];
-	auto local_offset = writes_before[idx];
-	auto glb_offset = glb_offsets[idx];
-
-	// 获取排序前的 txn_id，将计划写回对应的位置
-	auto txn_id = sorted_vals[idx].txn_id;
-	auto query_offset = sorted_vals[idx].query_offset; // 注意：这通常是扁平化的 offset
-
-	uint32_t plan_idx = query_offset; // 使用扁平化的索引
-
-	out_plan[plan_idx].txn_id = txn_id;
-	out_plan[plan_idx].query_offset = query_offset;
-	out_plan[plan_idx].key = sorted_keys[idx];
-	out_plan[plan_idx].is_write = is_write;
-
-	// 核心逻辑：确定版本索引
-	// is_read_initial: 如果在此之前没有 Write 操作 (local_offset == 0)，则读取初始数据库状态
-	out_plan[plan_idx].is_read_initial = (local_offset == 0);
-
-	// version_index:
-	// 如果是 Write: 写入到全局版本池的 glb_offset 位置
-	// 如果是 Read 且不是 Initial: 读取前一个 Write 的版本 (glb_offset - 1)
-	out_plan[plan_idx].version_index = is_write ? glb_offset : local_offset > 0 ? glb_offset - 1 : 0xFFFFFFFF;
+__global__ void fill_ycsb_versions(
+	uint32_t n, const YCSB_query *queries, const EPIC_Access_Plan *plans, EPIC_ycsb_scratchpad *versions) {
+	const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+	if (i < n && plans[i].is_write)
+		versions[plans[i].version_index].value = queries[plans[i].txn_id].write_value;
 }
 
 __global__ void execute_ycsb_kernel(
-	uint32_t batch_size,
-	YCSB_query *query,
-	EPIC_ycsb_result *ycsb_results,
-	EPIC_ycsb_version *sorted_vals,
-	volatile EPIC_ycsb_scratchpad *scratchpad,
-	EPIC_Access_Plan *out_plan,
-	uint32_t *sorted_keys,
-	YCSB_Table *tbl_ycsb) {
-	// 注意：Execute Kernel 是按 **排序后** 的顺序启动线程的
-	// 这样相邻线程处理相同的 Key，属于同一个 Cooperative Group
-	uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+	uint32_t n, const EPIC_Access_Plan *plans, const EPIC_ycsb_scratchpad *versions,
+	const YCSB_Table *table, YCSBSlot *out) {
+	const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+	if (i >= n) return;
+	const auto &p = plans[i];
+	const auto value = p.is_read_initial ? table[p.key].txn_id : versions[p.version_index].value;
+	out[p.query_offset] = {value, p.is_write ? YCSBState::Updated : YCSBState::Read};
+}
 
-	if (idx >= batch_size) return;
-
-	// 使用 Coalesced Group 来同步处理相同 Key 的线程
-	cooperative_groups::coalesced_group active = cooperative_groups::coalesced_threads();
-
-	EPIC_Access_Plan plan = out_plan[idx];
-
-	uint32_t key = plan.key;
-	uint32_t ver_idx = plan.version_index;
-	bool is_write = plan.is_write;
-	bool is_read_initial = plan.is_read_initial;
-	uint32_t txn_id = plan.txn_id;
-
-	uint32_t local_txn_id; // 寄存器/栈上的临时行数据
-
-	if (is_read_initial) {
-		local_txn_id = tbl_ycsb[key].Y_KEY;
-		if (is_write) {
-			scratchpad[ver_idx].txn_id = txn_id;
-			scratchpad[ver_idx].readyFlag = true;
-		}
-	}
-	active.sync();
-	if (!is_read_initial) {
-		bool done = false;
-		while (!done) {
-			if (is_write) {
-				volatile auto flag_ptr = scratchpad[ver_idx - 1].readyFlag;
-				if (flag_ptr) {
-					// 读取依赖版本
-					local_txn_id = scratchpad[ver_idx - 1].txn_id;
-					scratchpad[ver_idx].txn_id = local_txn_id;
-					scratchpad[ver_idx].readyFlag = true;
-					done = true;
-				}
-			} else {
-				volatile auto flag_ptr = scratchpad[ver_idx].readyFlag;
-				if (flag_ptr) {
-					done = true;
-				}
-			}
-		}
-	}
-
-	bool is_last_op = (idx == batch_size - 1) || (sorted_keys[idx + 1] != key);
-	if (is_last_op && (!is_read_initial || is_write)) {
-		if (is_read_initial) {
-			tbl_ycsb[key].txn_id = txn_id;
-		} else {
-			tbl_ycsb[key].txn_id = scratchpad[ver_idx].txn_id;
-		}
-	}
+__global__ void publish_ycsb_versions(
+	uint32_t n, const EPIC_Access_Plan *plans, const EPIC_ycsb_scratchpad *versions, YCSB_Table *table) {
+	const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+	if (i >= n) return;
+	const auto &p = plans[i];
+	if (i + 1 < n && plans[i + 1].key == p.key) return;
+	// A trailing read references the final write, unless this key is read-only.
+	if (!p.is_read_initial) table[p.key].txn_id = versions[p.version_index].value;
 }

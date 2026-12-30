@@ -11,6 +11,7 @@
 #include "tpcc_query.h"
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
+#include "YCSBOutput.cuh"
 
 void PrintGpuMemoryUsage();
 
@@ -42,20 +43,6 @@ struct alignas(16) EPIC_payment_result {
 	double c_ytd_payment;
 	uint32_t c_id;
 	uint32_t history_id;
-};
-
-struct alignas(16) EPIC_ycsb_result {
-	uint64_t txn_id;
-	char res0[YCSB_FIELD_SIZE];
-	char res1[YCSB_FIELD_SIZE];
-	char res2[YCSB_FIELD_SIZE];
-	char res3[YCSB_FIELD_SIZE];
-	char res4[YCSB_FIELD_SIZE];
-	char res5[YCSB_FIELD_SIZE];
-	char res6[YCSB_FIELD_SIZE];
-	char res7[YCSB_FIELD_SIZE];
-	char res8[YCSB_FIELD_SIZE];
-	char res9[YCSB_FIELD_SIZE];
 };
 
 struct alignas(16) EPIC_Result {
@@ -135,10 +122,8 @@ struct alignas(16) EPIC_ycsb_version {
 	uint32_t query_offset;
 };
 
-struct alignas(16) EPIC_ycsb_scratchpad {
-	// uint32_t key;
-	uint32_t txn_id;
-	volatile bool readyFlag;
+struct EPIC_ycsb_scratchpad {
+	uint32_t value;
 };
 
 class EPICHandle {
@@ -157,7 +142,10 @@ public:
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
 
+	const YCSBSlot *ycsb_results() const { return output_.data(); }
+
 private:
+	YCSBOutput output_;
 	WorkloadConfig config_;
 	cudaStream_t copy_stream_;
 	cudaStream_t exec_stream_;
@@ -273,9 +261,7 @@ private:
 
 
 	YCSB_query *ycsb_query_d_{nullptr};
-	EPIC_ycsb_result *ycsb_results_d_{nullptr};
 	YCSB_query *ycsb_query_h_{nullptr};
-	EPIC_ycsb_result *ycsb_results_h_{nullptr};
 	uint32_t *ycsb_flag_d_{nullptr};
 	uint32_t *ycsb_writes_before_d_{nullptr};
 	uint32_t *ycsb_writes_glb_offset_d_{nullptr};
@@ -342,7 +328,7 @@ private:
 	inline size_t estimate_ycsb_controller_gpu_bytes() const {
 		size_t bytes = 0;
 		bytes += batch_size_ * sizeof(YCSB_query);
-		bytes += batch_size_ * sizeof(EPIC_ycsb_result);
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(YCSBSlot);
 		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(uint32_t) * 5;
 		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(EPIC_ycsb_version) * 2;
 		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(EPIC_ycsb_scratchpad);
@@ -599,30 +585,19 @@ __global__ void execute_stock_kernel(
 	STOCK_Table *tbl_stock);
 
 __global__ void mark_ycsb_kernel(
-	uint32_t batch_size,
-	YCSB_query *query,
-	EPIC_ycsb_result *ycsb_results,
-	EPIC_Txn_Aux *txn_aux,
-	uint32_t *out_keys,
-	uint32_t *out_flags,
-	EPIC_ycsb_version *out_vals);
+	uint32_t n, const YCSB_query *queries, uint32_t *keys, EPIC_ycsb_version *versions);
 
 __global__ void generate_ycsb_plan_kernel(
-	uint32_t num_items,
-	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
-	uint32_t *writes_before, // ExclusiveSum 的结果
-	uint32_t *glb_offsets,
-	uint32_t *sorted_keys, // 排序后的 Key (用于处理边界)
-	EPIC_ycsb_version *sorted_vals,
-	EPIC_Access_Plan *out_plan);
+	uint32_t n, const uint32_t *flags, const uint32_t *writes_before, const uint32_t *offsets,
+	const uint32_t *keys, const EPIC_ycsb_version *versions, EPIC_Access_Plan *plans);
+
+__global__ void fill_ycsb_versions(
+	uint32_t n, const YCSB_query *queries, const EPIC_Access_Plan *plans, EPIC_ycsb_scratchpad *versions);
 
 __global__ void execute_ycsb_kernel(
-	uint32_t batch_size,
-	YCSB_query *query,
-	EPIC_ycsb_result *ycsb_results,
-	EPIC_ycsb_version *sorted_vals,
-	volatile EPIC_ycsb_scratchpad *scratchpad,
-	EPIC_Access_Plan *out_plan,
-	uint32_t *sorted_keys,
-	YCSB_Table *tbl_ycsb);
+	uint32_t n, const EPIC_Access_Plan *plans, const EPIC_ycsb_scratchpad *versions,
+	const YCSB_Table *table, YCSBSlot *out);
+
+__global__ void publish_ycsb_versions(
+	uint32_t n, const EPIC_Access_Plan *plans, const EPIC_ycsb_scratchpad *versions, YCSB_Table *table);
 #endif //EPICHANDLE_CUH

@@ -74,6 +74,43 @@ void import_ycsb_db(const WorkloadConfig &config, void *export_data,
 	static_cast<YCSBGPUDatabase *>(gpu_db_handle)->import(export_data);
 }
 
+// Untimed validation only. Copy the authoritative rows and return CPU shard count.
+size_t export_ycsb_db(const WorkloadConfig &config, void *target, void *gpu_db_handle) {
+	set_cuda_device(config);
+	CUDA_CHECK(cudaDeviceSynchronize());
+	auto *db = static_cast<YCSBGPUDatabase *>(gpu_db_handle);
+	auto *rows = static_cast<YCSB_Table *>(target);
+	const size_t n = config.scale_factor * YCSB_SF_UNIT_SIZE;
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	const size_t shards = (n + H2DB_YCSB_MIGRATION_SHARD_ROWS - 1) / H2DB_YCSB_MIGRATION_SHARD_ROWS;
+#endif
+#if H2DB_YCSB_ENABLE_OOC_EXPERIMENT
+	if (db->ooc_active()) {
+		db->ooc_flush();
+		std::copy_n(db->get_ycsb_cpu(), n, rows);
+		return std::count(db->shard_owner, db->shard_owner + shards, 1u);
+	}
+#endif
+	CUDA_CHECK(cudaMemcpy(rows, db->get_ycsb(), n * sizeof(*rows), cudaMemcpyDeviceToHost));
+	size_t host_shards = 0;
+#if H2DB_YCSB_ENABLE_SHARD_MIGRATION_EXPERIMENT
+	if (config.selected_cc == SUBSTREAM) {
+		for (size_t shard = 0; shard < shards; ++shard) {
+			if (!db->shard_owner[shard]) continue;
+			++host_shards;
+			const size_t first = shard * H2DB_YCSB_MIGRATION_SHARD_ROWS;
+			const size_t count = std::min<size_t>(H2DB_YCSB_MIGRATION_SHARD_ROWS, n - first);
+#if H2DB_YCSB_MIGRATION_FULL_ROWS
+			std::copy_n(db->get_ycsb_cpu() + first, count, rows + first);
+#else
+			for (size_t j = first; j < first + count; ++j) rows[j].txn_id = db->shard_versions[j];
+#endif
+		}
+	}
+#endif
+	return host_shards;
+}
+
 void init_clast_index(const WorkloadConfig &config, void *gpu_handle) {
 	set_cuda_device(config);
 	if (config.benchmark == TPCC) {
@@ -211,6 +248,17 @@ void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle
 		} else {
 			std::cout << "Invalid CC" << std::endl;
 		}
+	}
+}
+
+const YCSBSlot *get_gpu_ycsb_results(const WorkloadConfig &config, void *gpu_handle) {
+	if (config.benchmark != YCSB || !gpu_handle) return nullptr;
+	switch (config.selected_cc) {
+		case SUBSTREAM: return static_cast<SUBStreamHandle *>(gpu_handle)->ycsb_results();
+		case GACCO: return static_cast<GACCOHandle *>(gpu_handle)->ycsb_results();
+		case EPIC: return static_cast<EPICHandle *>(gpu_handle)->ycsb_results();
+		case LTPG: return static_cast<LTPGHandle *>(gpu_handle)->ycsb_results();
+		default: return nullptr;
 	}
 }
 

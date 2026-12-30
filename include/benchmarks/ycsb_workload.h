@@ -74,9 +74,8 @@ protected:
 
 	// 辅助函数：生成一行随机数据
 	static YCSB_Table GenerateRow(uint32_t key, YCSBRandom &rng) {
-		YCSB_Table row;
+		YCSB_Table row{};
 		row.Y_KEY = key;
-		row.txn_id = 0;
 		std::memset(row.Y_FIELD0, 0, YCSB_FIELD_SIZE);
 		std::memset(row.Y_FIELD1, 1, YCSB_FIELD_SIZE);
 		std::memset(row.Y_FIELD2, 2, YCSB_FIELD_SIZE);
@@ -161,7 +160,7 @@ protected:
 
 	// 辅助函数：生成一行随机数据
 	static YCSB_Table GenerateRow(uint64_t key, YCSBRandom &rng) {
-		YCSB_Table row;
+		YCSB_Table row{};
 		row.Y_KEY = key;
 		std::memset(row.Y_FIELD0, 0, YCSB_FIELD_SIZE);
 		std::memset(row.Y_FIELD1, 1, YCSB_FIELD_SIZE);

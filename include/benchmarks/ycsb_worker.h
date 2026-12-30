@@ -111,11 +111,50 @@ struct YCSBContentionSweepPhaseStats {
 	WorkerStats contention_stats{};
 };
 
+inline uint32_t YCSBWorkerSeed(const Workload *workload, uint32_t worker) {
+	const uint32_t base = workload->GetConfig().ycsb_seed;
+	if (!base) return 0;
+	const uint32_t seed = base + worker;
+	return seed ? seed : 1;
+}
+
+// Only committed reads contribute to the checksum. Validate every result slot
+// in the measured path, including transactions rejected by a batch protocol.
+struct YCSBOutcomeStats {
+	uint64_t reads{0}, updates{0}, checksum{0};
+
+	bool consume(const YCSB_query &q, const YCSBSlot *slots) {
+		const bool aborted = slots[0].state == YCSBState::Aborted;
+		for (unsigned j = 0; j < YCSB_REQ_PER_TXN; ++j) {
+			const auto &slot = slots[j];
+			if (aborted) {
+				if (slot.state != YCSBState::Aborted || slot.value != 0)
+					throw std::logic_error("YCSB partial abort");
+			} else if (q.requests[j].op == YCSB_OP::READ) {
+				if (slot.state != YCSBState::Read) throw std::logic_error("YCSB missing READ");
+				++reads;
+				checksum += slot.value;
+			} else {
+				if (slot.state != YCSBState::Updated || slot.value != q.write_value)
+					throw std::logic_error("YCSB missing or incorrect UPDATE");
+				++updates;
+			}
+		}
+		return !aborted;
+	}
+
+	void print() const {
+		std::cout << "    committed reads: " << reads << ", updates: " << updates
+		          << ", read checksum: " << checksum << std::endl;
+	}
+};
+
 template<typename HeaderPolicy>
 class YCSBCpuWorker : public Worker {
 public:
 	YCSBCpuWorker(uint32_t id, Workload *workload, Database *db, ScrambledZipfianGenerator *zipf_gen)
 		: Worker(id, workload, db),
+		  rng_(YCSBWorkerSeed(workload, id)),
 		  next_txn_id_(id + 1),
 		  zipf_gen_(zipf_gen) {
 	}
@@ -129,7 +168,7 @@ public:
 	void PrintStats() const override {
 		auto total_txns = stats_.commits + stats_.aborts;
 		std::cout << "  YCSBCPUWorker " << GetThreadId() << ":" << std::endl;
-		std::cout << "    txn_id read checksum: " << read_checksum_ << std::endl;
+		outcomes_.print();
 		std::cout << "    total txns: " << total_txns
 				<< ", commits: " << stats_.commits
 				<< ", aborts: " << stats_.aborts << std::endl;
@@ -147,7 +186,8 @@ protected:
 	YCSBRandom rng_{};
 	YCSB_query query_{};
 	uint32_t next_txn_id_;
-	uint64_t read_checksum_{0};
+	YCSBOutcomeStats outcomes_;
+	YCSBSlot slots_[YCSB_REQ_PER_TXN]{};
 	ScrambledZipfianGenerator *zipf_gen_;
 
 	void RunBenchmark() override {
@@ -170,6 +210,8 @@ protected:
 
 			if (!commit) {
 				cc_manager_->abort();
+			} else {
+				outcomes_.consume(query_, slots_);
 			}
 
 			if (cc_manager_->should_reset_memory()) {
@@ -198,6 +240,7 @@ protected:
 		const auto &config = workload_->GetConfig();
 		// Interleave the workers' IDs without a shared counter. Zero is the initial value.
 		query_.txn_id = next_txn_id_;
+		query_.write_value = YCSBWriteValue(next_txn_id_);
 		next_txn_id_ += static_cast<uint32_t>(config.num_threads);
 		const auto table_size = GetYCSBTableSize(workload_);
 
@@ -238,9 +281,10 @@ protected:
 			if (req.op == YCSB_OP::READ) {
 				uint32_t value{};
 				rc = cc_manager_->read_impl(ycsb_handle.header(), field, sizeof(*field), &value);
-				if (rc == RC::OK) read_checksum_ += value;
+				slots_[i] = {value, YCSBState::Read};
 			} else {
-				rc = cc_manager_->update_impl(ycsb_handle.header(), field, sizeof(*field), &query_.txn_id);
+				rc = cc_manager_->update_impl(ycsb_handle.header(), field, sizeof(*field), &query_.write_value);
+				slots_[i] = {query_.write_value, YCSBState::Updated};
 			}
 
 			if (rc == RC::ABORT) {
@@ -265,8 +309,8 @@ public:
 #endif
 	YCSBGpuWorker(uint32_t id, Workload *wl, Database *db, ScrambledZipfianGenerator *zipf_gen)
 		: Worker(id, wl, db),
-		  zipf_gen_(zipf_gen),
-		  queries_(GetMemoryResource()) {
+		  rng_(YCSBWorkerSeed(wl, id)),
+		  zipf_gen_(zipf_gen), next_ordinal_(id + 1) {
 		batch_size_ = wl->GetConfig().batch_size;
 #if H2DB_YCSB_ENABLE_CONTENTION_SWEEP && !H2DB_YCSB_ENABLE_HOTSPOT
 		const auto table_size = GetYCSBTableSize(wl);
@@ -291,6 +335,7 @@ public:
 	void PrintStats() const override {
 		auto total_txns = stats_.commits + stats_.aborts;
 		std::cout << "  YCSBGPUWorker " << GetThreadId() << ":" << std::endl;
+		outcomes_.print();
 		std::cout << "    total txns: " << total_txns
 				<< ", batch cnt: " << batch_cnt_
 				<< ", commits: " << stats_.commits
@@ -312,7 +357,7 @@ public:
 
 protected:
 	YCSBRandom rng_; // 假设的随机数类
-	std::pmr::vector<YCSB_query> queries_;
+	std::vector<YCSB_query> queries_;
 	ScrambledZipfianGenerator *zipf_gen_;
 #if H2DB_YCSB_ENABLE_CONTENTION_SWEEP
 	std::array<std::unique_ptr<ScrambledZipfianGenerator>, kYCSBContentionSweepPhases.size()> sweep_zipf_gens_{};
@@ -330,6 +375,8 @@ protected:
 	uint32_t abort_cnt_{0};
 	uint32_t batch_cnt_{0};
 	uint32_t txn_id_{0};
+	uint32_t next_ordinal_;
+	YCSBOutcomeStats outcomes_;
 
 	void *gpu_handle_{nullptr};
 	uint64_t run_time_{0};
@@ -532,6 +579,8 @@ protected:
 			}
 		}
 		query.txn_id = txn_id_++;
+		query.write_value = YCSBWriteValue(next_ordinal_);
+		next_ordinal_ += static_cast<uint32_t>(config.num_threads);
 
 		unique_keys.clear();
 		queries_.push_back(query);
@@ -561,6 +610,13 @@ protected:
 
 		get_gpu_results(workload_->GetConfig(), gpu_handle_,
 		                commit_cnt_, abort_cnt_);
+		if (const auto *slots = get_gpu_ycsb_results(workload_->GetConfig(), gpu_handle_)) {
+			uint32_t confirmed = 0;
+			for (uint32_t t = 0; t < batch_size_; ++t)
+				confirmed += outcomes_.consume(queries_[t], slots + t * YCSB_REQ_PER_TXN);
+			if (commit_cnt_ != confirmed || abort_cnt_ != batch_size_ - confirmed)
+				throw std::logic_error("YCSB incorrect commit/abort counters");
+		}
 	}
 };
 

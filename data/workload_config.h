@@ -26,6 +26,7 @@ struct alignas(16) WorkloadConfig {
 	bool use_gpu;
 	float read_ratio;
 	float txn_dist;
+	uint32_t ycsb_seed; // zero keeps random seeding
 	WorkloadStats stats;
 };
 
@@ -58,10 +59,9 @@ inline void print_config(const WorkloadConfig &config) {
 		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.txn_rate * 100.0
 				<< "% (NewOrder)" << std::endl;
 	} else {
-		std::cout << std::left << std::setw(width) << "Transaction Distribution:" << config.txn_dist
-				<< "% (Read operation)" << std::endl;
-		std::cout << std::left << std::setw(width) << "Read Ratio:" << config.read_ratio
-				<< "% (Read operation)" << std::endl;
+		std::cout << "Zipf parameter: " << config.txn_dist << std::endl;
+		std::cout << "Read Ratio: " << config.read_ratio * 100.0 << "%" << std::endl;
+		std::cout << "YCSB seed: " << config.ycsb_seed << std::endl;
 	}
 
 	std::cout << std::left << std::setw(width) << "Execution Mode:" << (config.use_gpu ? "GPU / Hybrid" : "CPU Only") <<

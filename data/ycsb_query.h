@@ -24,8 +24,20 @@ struct alignas(16) YCSB_query {
 	// 一个事务包含固定数量的操作
 	YCSB_Request requests[YCSB_REQ_PER_TXN];
 
-	// 事务 ID 或其他元数据
-	uint32_t txn_id;
+	uint32_t txn_id;       // Scheduling ID, local to the GPU batch.
+	uint32_t write_value;  // User value shared by this transaction's blind updates.
+};
+
+inline uint32_t YCSBWriteValue(uint32_t ordinal) {
+	// Deliberately non-monotone. The last writer need not have the largest value.
+	return (ordinal * 2654435761u) ^ 0x6a09e667u;
+}
+
+enum class YCSBState : uint32_t { Missing, Read, Updated, Aborted };
+
+struct YCSBSlot {
+	uint32_t value;
+	YCSBState state;
 };
 
 #endif //YCSB_QUERY_H

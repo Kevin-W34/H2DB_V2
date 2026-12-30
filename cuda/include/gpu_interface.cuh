@@ -8,6 +8,7 @@
 
 #include "tpcc_config.h"
 #include "workload_config.h"
+#include "ycsb_query.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,6 +23,9 @@ void import_tpcc_db(const WorkloadConfig &config, void *export_data,
 
 void import_ycsb_db(const WorkloadConfig &config, void *export_data,
                     void *gpu_db_handle);
+
+// Untimed validation only. Copy the authoritative rows and return CPU shard count.
+size_t export_ycsb_db(const WorkloadConfig &config, void *target, void *gpu_db_handle);
 
 void init_clast_index(const WorkloadConfig &config, void *gpu_handle);
 
@@ -43,6 +47,9 @@ void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
 // SUBStream YCSB: caller must serialize runs on a shared database. Reconcile
 // planned destinations with the latest owner and migrate only inside this call.
 void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle);
+
+// Batch-local results in original request order, valid until the next run.
+const YCSBSlot *get_gpu_ycsb_results(const WorkloadConfig &config, void *gpu_handle);
 
 void get_gpu_results(const WorkloadConfig &config, void *gpu_handle,
                      uint32_t &commit, uint32_t &abort);

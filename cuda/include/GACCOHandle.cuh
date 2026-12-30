@@ -11,6 +11,7 @@
 #include "tpcc_query.h"
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
+#include "YCSBOutput.cuh"
 
 void PrintGpuMemoryUsage();
 
@@ -50,9 +51,6 @@ struct alignas(16) GACCO_payment_result {
 	uint32_t history_id;
 };
 
-struct alignas(16) GACCO_ycsb_result {
-};
-
 struct alignas(16) GACCO_Result {
 	uint32_t commit_cnt;
 	uint32_t abort_cnt;
@@ -90,7 +88,10 @@ public:
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
 
+	const YCSBSlot *ycsb_results() const { return output_.data(); }
+
 private:
+	YCSBOutput output_;
 	WorkloadConfig config_;
 	cudaStream_t copy_stream_;
 	cudaStream_t exec_stream_;
@@ -187,7 +188,6 @@ private:
 	size_t stock_scan_temp_storage_bytes_{0};
 
 	YCSB_query *ycsb_query_d_{nullptr};
-	GACCO_ycsb_result *ycsb_results_d_{nullptr};
 	size_t tbl_ycsb_size_{0};
 
 	GACCO_Access_Table *tbl_ycsb_access_table_h_{nullptr};
@@ -255,7 +255,7 @@ private:
 	inline size_t estimate_ycsb_controller_gpu_bytes() const {
 		size_t bytes = 0;
 		bytes += batch_size_ * sizeof(YCSB_query);
-		bytes += batch_size_ * sizeof(GACCO_ycsb_result);
+		bytes += batch_size_ * YCSB_REQ_PER_TXN * sizeof(YCSBSlot);
 		bytes += estimate_access_table_gpu_bytes(batch_size_ * YCSB_REQ_PER_TXN);
 		bytes += estimate_aux_table_gpu_bytes(tbl_ycsb_size_);
 		bytes += ycsb_sort_temp_storage_bytes_;
@@ -575,21 +575,10 @@ __global__ void exec_payment_customer_kernel(
 	GACCO_Auxiliary_Table *tbl_customer_auxiliary);
 
 __global__ void prepare_ycsb_kernel(
-	uint32_t batch_size,
-	YCSB_query *ycsb_query,
-	GACCO_ycsb_result *ycsb_result,
-	GACCO_Txn_Aux *txn_aux,
-	YCSB_Table *tbl_ycsb,
-	GACCO_Access_Table *tbl_ycsb_record,
-	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary);
+	uint32_t requests, const YCSB_query *queries,
+	GACCO_Access_Table *records, GACCO_Auxiliary_Table *aux);
 
 __global__ void exec_ycsb_kernel(
-	uint32_t batch_size,
-	YCSB_query *ycsb_query,
-	GACCO_ycsb_result *ycsb_result,
-	GACCO_Txn_Aux *txn_aux,
-	YCSB_Table *tbl_ycsb,
-	size_t tbl_ycsb_size,
-	GACCO_Access_Table *tbl_ycsb_record,
-	GACCO_Auxiliary_Table *tbl_ycsb_auxiliary);
+	const YCSB_query *queries, YCSBSlot *out, YCSB_Table *table, size_t table_size,
+	const GACCO_Access_Table *records, const GACCO_Auxiliary_Table *aux);
 #endif //GACCOHANDLE_CUH

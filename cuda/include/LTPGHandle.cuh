@@ -11,10 +11,10 @@
 #include "tpcc_query.h"
 #include "workload_config.h"
 #include "GPUDatabase.cuh"
+#include "YCSBOutput.cuh"
 
 void PrintGpuMemoryUsage();
 
-#define LTPG_POPULAR_RANGE 100
 
 
 struct LTPG_Conflict_Marker {
@@ -84,7 +84,10 @@ public:
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
 
+	const YCSBSlot *ycsb_results() const { return output_.data(); }
+
 private:
+	YCSBOutput output_;
 	WorkloadConfig config_;
 	cudaStream_t copy_stream_;
 	cudaStream_t exec_stream_;
@@ -173,7 +176,7 @@ private:
 		size_t bytes = 0;
 		bytes += batch_size_ * sizeof(YCSB_query);
 		bytes += tbl_ycsb_size_ * sizeof(LTPG_Conflict_Marker);
-		bytes += batch_size_ * sizeof(LTPG_ycsb_result);
+		bytes += batch_size_ * (sizeof(LTPG_ycsb_result) + YCSB_REQ_PER_TXN * sizeof(YCSBSlot));
 		return bytes;
 	}
 
@@ -569,7 +572,7 @@ __global__ void ltpg_execute_ycsb_kernel(
 	YCSB_query *ycsb_queries,
 	LTPG_ycsb_result *ycsb_results,
 	LTPG_Txn_Aux *result,
-	LTPG_Conflict_Marker *ycsb_cm);
+	LTPG_Conflict_Marker *ycsb_cm, YCSBSlot *out);
 
 __global__ void ltpg_validate_ycsb_kernel(
 	YCSB_Table *ycsb_table,
@@ -585,6 +588,6 @@ __global__ void ltpg_commit_ycsb_kernel(
 	YCSB_query *ycsb_queries,
 	LTPG_ycsb_result *ycsb_results,
 	LTPG_Txn_Aux *result,
-	LTPG_Conflict_Marker *ycsb_cm);
+	LTPG_Conflict_Marker *ycsb_cm, YCSBSlot *out);
 
 #endif //LTPGHANDLE_CUH
