@@ -100,6 +100,7 @@ void THEOHandle::print_stats() {
 }
 
 
+template<bool FullTPCC>
 void THEOHandle::run(void *gpu_db_handle) {
 	auto start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
@@ -112,6 +113,8 @@ void THEOHandle::run(void *gpu_db_handle) {
 	exec_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
 	clear_auxiliary_struct();
 }
+
+template void THEOHandle::run<false>(void *);
 
 void THEOHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
 	if (config_.benchmark == TPCC) {

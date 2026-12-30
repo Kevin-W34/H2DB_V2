@@ -344,13 +344,14 @@ void GACCOHandle::print_stats() {
 	std::cout << "  [GACCOHandle] avg abort cnt : " << total_abort_cnt_ / batch_cnt_ << std::endl;
 }
 
+template<bool FullTPCC>
 void GACCOHandle::run(void *gpu_db_handle) {
 	auto start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 	if (config_.benchmark == TPCC) {
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 		if (neworder_size_ > 0) {
-			// prepare_neworder_kernel<<<(neworder_size_ + 255) / 256, 256, 0, exec_stream_>>>(
+			// prepare_neworder_kernel<FullTPCC><<<(neworder_size_ + 255) / 256, 256, 0, exec_stream_>>>(
 			// 	neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 			// 	neworder_results_d_, payment_results_d_, txn_aux_d_,
 			// 	tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
@@ -365,35 +366,35 @@ void GACCOHandle::run(void *gpu_db_handle) {
 			// 	tbl_item_auxiliary_table_d_,
 			// 	tpcc_db->get_customer_clast_index());
 			// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
-			prepare_neworder_warehouse_kernel<<<(neworder_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+			prepare_neworder_warehouse_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_warehouse_access_table_d_,
 				tbl_warehouse_auxiliary_table_d_);
-			prepare_neworder_district_kernel<<<(neworder_size_ + 255) / 256,256,0,district_stream_>>>(
+			prepare_neworder_district_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,district_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_district_access_table_d_,
 				tbl_district_auxiliary_table_d_);
-			prepare_neworder_customer_kernel<<<(neworder_size_ + 255) / 256,256,0,customer_stream_>>>(
+			prepare_neworder_customer_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,customer_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_customer_access_table_d_,
 				tbl_customer_auxiliary_table_d_,
 				tpcc_db->get_customer_clast_index());
-			prepare_neworder_stock_kernel<<<(neworder_size_ * MAX_OL_CNT + 255) / 256,256,0,stock_stream_>>>(
+			prepare_neworder_stock_kernel<FullTPCC><<<(neworder_size_ * MAX_OL_CNT + 255) / 256,256,0,stock_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_stock_access_table_d_,
 				tbl_stock_auxiliary_table_d_);
 
-			prepare_neworder_auxiliary();
+			prepare_neworder_auxiliary<FullTPCC>();
 
-			// exec_neworder_kernel<<<(batch_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
+			// exec_neworder_kernel<FullTPCC><<<(batch_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
 			// 	neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 			// 	neworder_results_d_, payment_results_d_, txn_aux_d_,
 			// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
@@ -411,7 +412,7 @@ void GACCOHandle::run(void *gpu_db_handle) {
 			// 	tbl_item_auxiliary_table_d_);
 			// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 
-			exec_neworder_warehouse_kernel<<<(tbl_warehouse_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+			exec_neworder_warehouse_kernel<FullTPCC><<<(tbl_warehouse_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
@@ -419,7 +420,7 @@ void GACCOHandle::run(void *gpu_db_handle) {
 				tbl_warehouse_size_,
 				tbl_warehouse_access_table_d_,
 				tbl_warehouse_auxiliary_table_d_);
-			exec_neworder_district_kernel<<<(tbl_district_size_ + 255) / 256,256,0,district_stream_>>>(
+			exec_neworder_district_kernel<FullTPCC><<<(tbl_district_size_ + 255) / 256,256,0,district_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
@@ -427,7 +428,7 @@ void GACCOHandle::run(void *gpu_db_handle) {
 				tbl_district_size_,
 				tbl_district_access_table_d_,
 				tbl_district_auxiliary_table_d_);
-			exec_neworder_customer_kernel<<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
+			exec_neworder_customer_kernel<FullTPCC><<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
@@ -435,7 +436,7 @@ void GACCOHandle::run(void *gpu_db_handle) {
 				tbl_customer_size_,
 				tbl_customer_access_table_d_,
 				tbl_customer_auxiliary_table_d_);
-			exec_neworder_stock_kernel<<<(tbl_stock_size_ + 255) / 256,256,0,stock_stream_>>>(
+			exec_neworder_stock_kernel<FullTPCC><<<(tbl_stock_size_ + 255) / 256,256,0,stock_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
@@ -451,7 +452,7 @@ void GACCOHandle::run(void *gpu_db_handle) {
 		}
 		reset_auxliary_struct();
 		if (payment_size_ > 0) {
-			// prepare_payment_kernel<<<(payment_size_ + 255) / 256, 256, 0, exec_stream_>>>(
+			// prepare_payment_kernel<FullTPCC><<<(payment_size_ + 255) / 256, 256, 0, exec_stream_>>>(
 			// 	neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 			// 	neworder_results_d_, payment_results_d_, txn_aux_d_,
 			// 	tbl_warehouse_access_table_d_, tbl_district_access_table_d_,
@@ -467,24 +468,24 @@ void GACCOHandle::run(void *gpu_db_handle) {
 			// 	tpcc_db->get_customer_clast_index());
 			// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 
-			prepare_payment_warehouse_kernel<<<(payment_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+			prepare_payment_warehouse_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_warehouse_access_table_d_,
 				tbl_warehouse_auxiliary_table_d_);
-			prepare_payment_district_kernel<<<(payment_size_ + 255) / 256,256,0,district_stream_>>>(
+			prepare_payment_district_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,district_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_district_access_table_d_,
 				tbl_district_auxiliary_table_d_);
-			prepare_payment_customer_kernel<<<(payment_size_ + 255) / 256,256,0,customer_stream_>>>(
+			prepare_payment_customer_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,customer_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tbl_customer_access_table_d_,
 				tbl_customer_auxiliary_table_d_,
 				tpcc_db->get_customer_clast_index());
-			prepare_payment_auxiliary();
-			// exec_payment_kernel<<<(batch_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
+			prepare_payment_auxiliary<FullTPCC>();
+			// exec_payment_kernel<FullTPCC><<<(batch_size_ * 32 + 255) / 256, 256, 0, exec_stream_>>>(
 			// 	neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 			// 	neworder_results_d_, payment_results_d_, txn_aux_d_,
 			// 	tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
@@ -502,21 +503,21 @@ void GACCOHandle::run(void *gpu_db_handle) {
 			// 	tbl_item_auxiliary_table_d_);
 			// CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
 
-			exec_payment_warehouse_kernel<<<(tbl_warehouse_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+			exec_payment_warehouse_kernel<FullTPCC><<<(tbl_warehouse_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tpcc_db->get_warehouse(),
 				tbl_warehouse_size_,
 				tbl_warehouse_access_table_d_,
 				tbl_warehouse_auxiliary_table_d_);
-			exec_payment_district_kernel<<<(tbl_district_size_ + 255) / 256,256,0,district_stream_>>>(
+			exec_payment_district_kernel<FullTPCC><<<(tbl_district_size_ + 255) / 256,256,0,district_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tpcc_db->get_district(),
 				tbl_district_size_,
 				tbl_district_access_table_d_,
 				tbl_district_auxiliary_table_d_);
-			exec_payment_customer_kernel<<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
+			exec_payment_customer_kernel<FullTPCC><<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
 				neworder_size_, payment_size_, neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				tpcc_db->get_customer(),
@@ -548,6 +549,8 @@ void GACCOHandle::run(void *gpu_db_handle) {
 	++batch_cnt_;
 	clear_auxiliary_struct();
 }
+
+template void GACCOHandle::run<false>(void *);
 
 void GACCOHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
 	commit_cnt = batch_size_;
@@ -723,6 +726,7 @@ void GACCOHandle::clear_auxiliary_struct() {
 	}
 }
 
+template<bool FullTPCC>
 void GACCOHandle::prepare_neworder_auxiliary() {
 	cub::DeviceRadixSort::SortPairs(
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
@@ -789,6 +793,7 @@ void GACCOHandle::prepare_neworder_auxiliary() {
 	CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 }
 
+template<bool FullTPCC>
 void GACCOHandle::prepare_payment_auxiliary() {
 	cub::DeviceRadixSort::SortPairs(
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
@@ -858,6 +863,7 @@ void GACCOHandle::prepare_ycsb_auxiliary() {
 }
 
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -925,6 +931,7 @@ __global__ void prepare_neworder_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_warehouse_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -949,6 +956,7 @@ __global__ void prepare_neworder_warehouse_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_district_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -974,6 +982,7 @@ __global__ void prepare_neworder_district_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1001,6 +1010,7 @@ __global__ void prepare_neworder_customer_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_stock_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1031,6 +1041,7 @@ __global__ void prepare_neworder_stock_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void prepare_payment_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1092,6 +1103,7 @@ __global__ void prepare_payment_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void prepare_payment_warehouse_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1116,6 +1128,7 @@ __global__ void prepare_payment_warehouse_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void prepare_payment_district_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1141,6 +1154,7 @@ __global__ void prepare_payment_district_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void prepare_payment_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1175,6 +1189,7 @@ __global__ void prepare_payment_customer_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void exec_neworder_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1310,6 +1325,7 @@ __global__ void exec_neworder_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void exec_neworder_warehouse_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1332,6 +1348,7 @@ __global__ void exec_neworder_warehouse_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void exec_neworder_district_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1354,6 +1371,7 @@ __global__ void exec_neworder_district_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void exec_neworder_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1376,6 +1394,7 @@ __global__ void exec_neworder_customer_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void exec_neworder_stock_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1407,6 +1426,7 @@ __global__ void exec_neworder_stock_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void exec_payment_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1517,6 +1537,7 @@ __global__ void exec_payment_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void exec_payment_warehouse_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1540,6 +1561,7 @@ __global__ void exec_payment_warehouse_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void exec_payment_district_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1563,6 +1585,7 @@ __global__ void exec_payment_district_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void exec_payment_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,

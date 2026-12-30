@@ -16,7 +16,7 @@ inline std::string MakeCustomerLastNameKey(int w_id, int d_id, const char *c_las
 	return std::to_string(w_id) + ":" + std::to_string(d_id) + ":" + std::string(c_last);
 }
 
-template<typename HeaderPolicy>
+template<typename HeaderPolicy, bool FullTPCC = false>
 class TPCCDatabase : public Database {
 public:
 	TPCCDatabase(const WorkloadConfig &config)

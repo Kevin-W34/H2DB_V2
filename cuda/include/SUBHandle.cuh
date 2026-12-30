@@ -83,6 +83,7 @@ public:
 
 	void print_stats();
 
+	template<bool FullTPCC = false>
 	void run(void *gpu_db_handle);
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
@@ -250,14 +251,17 @@ private:
 
 	void clear_auxiliary_struct();
 
+	template<bool FullTPCC>
 	void prepare_kernel();
 
+	template<bool FullTPCC>
 	void tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db);
 
 	// void ycsb_async_cpu_process(void *ycsb_db);
 };
 
 
+template<bool FullTPCC>
 __global__ void SUB_prepare_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -268,6 +272,7 @@ __global__ void SUB_prepare_customer_kernel(
 	SUB_table_record *tbl_customer_record,
 	const CUSTOMER_clast_index *customer_clast_index);
 
+template<bool FullTPCC>
 __global__ void SUB_prepare_stock_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -279,6 +284,7 @@ __global__ void SUB_prepare_stock_kernel(
 	ITEM_Table *item_table,
 	const CUSTOMER_clast_index *customer_clast_index);
 
+template<bool FullTPCC>
 __global__ void SUB_compact_value_kernel(
 	const uint32_t *keys,
 	const uint32_t *values,
@@ -300,6 +306,7 @@ struct CustomLessSUB {
 	}
 };
 
+template<bool FullTPCC>
 __global__ void SUB_execute_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -311,6 +318,7 @@ __global__ void SUB_execute_customer_kernel(
 	CUSTOMER_Table *customer_table);
 
 
+template<bool FullTPCC>
 __global__ void SUB_execute_stock_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,

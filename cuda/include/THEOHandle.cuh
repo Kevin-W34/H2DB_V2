@@ -68,6 +68,7 @@ public:
 
 	void print_stats();
 
+	template<bool FullTPCC = false>
 	void run(void *gpu_db_handle);
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);

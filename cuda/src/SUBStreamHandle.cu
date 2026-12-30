@@ -907,6 +907,7 @@ void SUBStreamHandle::print_stats()
 #endif
 }
 
+template<bool FullTPCC>
 void SUBStreamHandle::run(void *gpu_db_handle)
 {
 	auto start = std::chrono::high_resolution_clock::now();
@@ -914,7 +915,7 @@ void SUBStreamHandle::run(void *gpu_db_handle)
 	{
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 		CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
-		tpcc_async_gpu_process(tpcc_db);
+		tpcc_async_gpu_process<FullTPCC>(tpcc_db);
 	}
 	else if (config_.benchmark == YCSB)
 	{
@@ -947,6 +948,8 @@ void SUBStreamHandle::run(void *gpu_db_handle)
 	++batch_cnt_;
 	clear_auxiliary_struct();
 }
+
+template void SUBStreamHandle::run<false>(void *);
 
 void SUBStreamHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt)
 {
@@ -1013,11 +1016,12 @@ void SUBStreamHandle::clear_auxiliary_struct()
 }
 
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+template<bool FullTPCC>
 void SUBStreamHandle::validate_tpcc_customer(TPCCGPUDatabase *tpcc_db)
 {
 	CUDA_CHECK(cudaStreamWaitEvent(customer_validate_stream_, customer_prepare_ready_, 0));
 	if (batch_size_ > 0) {
-		validate_customer_balance_kernel<<<(batch_size_ + 255) / 256, 256, 0,
+		validate_customer_balance_kernel<FullTPCC><<<(batch_size_ + 255) / 256, 256, 0,
 			customer_validate_stream_>>>(
 			customer_num_runs_d_out_, customer_update_keys_d_uni_,
 			customer_counts_d_, customer_offsets_d_,
@@ -1031,6 +1035,7 @@ void SUBStreamHandle::validate_tpcc_customer(TPCCGPUDatabase *tpcc_db)
 }
 #endif
 
+template<bool FullTPCC>
 void SUBStreamHandle::prepare_tpcc_kernel(TPCCGPUDatabase *tpcc_db)
 {
 #ifndef ENABLE_CPU
@@ -1131,7 +1136,7 @@ void SUBStreamHandle::prepare_tpcc_kernel(TPCCGPUDatabase *tpcc_db)
 	}
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	if (payment_size_ > 0)
-		validate_tpcc_customer(tpcc_db);
+		validate_tpcc_customer<FullTPCC>(tpcc_db);
 #else
 	(void)tpcc_db;
 #endif
@@ -1184,18 +1189,19 @@ void SUBStreamHandle::prepare_ycsb_kernel()
 #endif
 }
 
+template<bool FullTPCC>
 void SUBStreamHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db)
 {
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	if (payment_size_ > 0 && *rejected_count_h_ > 0) {
-		tpcc_async_cpu_process_impl<true>(tpcc_db);
+		tpcc_async_cpu_process_impl<FullTPCC, true>(tpcc_db);
 		return;
 	}
 #endif
-	tpcc_async_cpu_process_impl<false>(tpcc_db);
+	tpcc_async_cpu_process_impl<FullTPCC, false>(tpcc_db);
 }
 
-template <bool Filter>
+template <bool FullTPCC, bool Filter>
 void SUBStreamHandle::tpcc_async_cpu_process_impl(TPCCGPUDatabase *tpcc_db)
 {
 #if H2DB_SUBSTREAM_ENABLE_SERIALIZATION
@@ -1362,16 +1368,17 @@ void SUBStreamHandle::tpcc_async_cpu_process_impl(TPCCGPUDatabase *tpcc_db)
 #endif
 }
 
+template<bool FullTPCC>
 void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 {
 #ifndef ENABLE_CPU
-	flatten_warehouse_updates_kernel<<<(batch_size_ + 255) / 256, 256, 0, warehouse_stream_>>>(
+	flatten_warehouse_updates_kernel<FullTPCC><<<(batch_size_ + 255) / 256, 256, 0, warehouse_stream_>>>(
 		neworder_size_, payment_size_,
 		neworder_query_d_, payment_query_d_,
 		neworder_results_d_, payment_results_d_,
 		txn_aux_d_, warehouse_update_keys_d_,
 		warehouse_update_results_d_);
-	flatten_district_updates_kernel<<<(batch_size_ + 255) / 256, 256, 0, district_stream_>>>(
+	flatten_district_updates_kernel<FullTPCC><<<(batch_size_ + 255) / 256, 256, 0, district_stream_>>>(
 		neworder_size_, payment_size_,
 		neworder_query_d_, payment_query_d_,
 		neworder_results_d_, payment_results_d_,
@@ -1383,7 +1390,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 	current_profile.t_flatten_cust_start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaEventRecord(start_flatten_cust, customer_stream_));
 #endif
-	flatten_customer_updates_kernel<<<(batch_size_ + 255) / 256, 256, 0, customer_stream_>>>(
+	flatten_customer_updates_kernel<FullTPCC><<<(batch_size_ + 255) / 256, 256, 0, customer_stream_>>>(
 		neworder_size_, payment_size_,
 		neworder_query_d_, payment_query_d_,
 		neworder_results_d_, payment_results_d_,
@@ -1402,7 +1409,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 		current_profile.t_flatten_stock_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_flatten_stock, stock_stream_));
 #endif
-		flatten_stock_updates_kernel<<<(neworder_size_ * 16 + 255) / 256, 256, 0, stock_stream_>>>(
+		flatten_stock_updates_kernel<FullTPCC><<<(neworder_size_ * 16 + 255) / 256, 256, 0, stock_stream_>>>(
 			neworder_size_, payment_size_,
 			neworder_query_d_, payment_query_d_,
 			neworder_results_d_, payment_results_d_,
@@ -1413,7 +1420,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 #endif
 	}
 
-	prepare_tpcc_kernel(tpcc_db);
+	prepare_tpcc_kernel<FullTPCC>(tpcc_db);
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
 	// Freeze the decisions before any CPU/GPU writes; runs share the TPCC lock.
 	if (payment_size_ > 0) {
@@ -1433,7 +1440,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 #endif
 
 #ifndef ENABLE_CPU
-		SUBStream_execute_warehouse_kernel<Filter><<<(batch_size_ + 255) / 256, 256, 0, warehouse_stream_>>>(
+		SUBStream_execute_warehouse_kernel<FullTPCC, Filter><<<(batch_size_ + 255) / 256, 256, 0, warehouse_stream_>>>(
 			warehouse_num_runs_d_out_, warehouse_update_keys_d_uni_,
 			warehouse_counts_d_, warehouse_offsets_d_,
 			warehouse_update_results_d_sorted_, tpcc_db->get_warehouse()
@@ -1441,7 +1448,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 			, commit_mask
 #endif
 		);
-		SUBStream_execute_district_kernel<Filter><<<(batch_size_ + 255) / 256, 256, 0, district_stream_>>>(
+		SUBStream_execute_district_kernel<FullTPCC, Filter><<<(batch_size_ + 255) / 256, 256, 0, district_stream_>>>(
 			district_num_runs_d_out_, district_update_keys_d_uni_,
 			district_counts_d_, district_offsets_d_,
 			district_update_results_d_sorted_, tpcc_db->get_district()
@@ -1455,7 +1462,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 		current_profile.t_exec_cust_start = std::chrono::high_resolution_clock::now();
 		CUDA_CHECK(cudaEventRecord(start_exec_cust, customer_stream_));
 #endif
-		SUBStream_execute_customer_kernel<Filter><<<(batch_size_ + 255) / 256, 256, 0, customer_stream_>>>(
+		SUBStream_execute_customer_kernel<FullTPCC, Filter><<<(batch_size_ + 255) / 256, 256, 0, customer_stream_>>>(
 			customer_num_runs_d_out_, customer_update_keys_d_uni_,
 			customer_counts_d_, customer_offsets_d_,
 			customer_update_results_d_sorted_, tpcc_db->get_customer()
@@ -1473,7 +1480,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 			CUDA_CHECK(cudaEventRecord(start_exec_stock, stock_stream_));
 #endif
 
-			SUBStream_execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256, 256, 0, stock_stream_>>>(
+			SUBStream_execute_stock_kernel<FullTPCC><<<(neworder_size_ * 16 + 255) / 256, 256, 0, stock_stream_>>>(
 				stock_num_runs_d_out_, stock_update_keys_d_uni_,
 				stock_counts_d_, stock_offsets_d_,
 				stock_update_results_d_sorted_, tpcc_db->get_stock()
@@ -1505,7 +1512,7 @@ void SUBStreamHandle::tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db)
 	CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 #endif
 
-	tpcc_async_cpu_process(tpcc_db);
+	tpcc_async_cpu_process<FullTPCC>(tpcc_db);
 
 #if H2DB_SUBSTREAM_ENABLE_EVENT_STATS
 	current_profile.t_cpu_active_end = std::chrono::high_resolution_clock::now();
@@ -1950,6 +1957,7 @@ void SUBStreamHandle::detect_ycsb()
 	CUDA_CHECK(cudaStreamWaitEvent(copy_stream_, mask_ycsb_popular_key_event, 0));
 }
 
+template<bool FullTPCC>
 __global__ void flatten_warehouse_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1987,6 +1995,7 @@ __global__ void flatten_warehouse_updates_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void flatten_district_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -2026,6 +2035,7 @@ __global__ void flatten_district_updates_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void flatten_customer_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -2089,6 +2099,7 @@ __global__ void flatten_customer_updates_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void flatten_stock_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -2130,7 +2141,7 @@ __global__ void flatten_stock_updates_kernel(
 											: 0;
 }
 
-template <bool Filter>
+template <bool FullTPCC, bool Filter>
 __global__ void SUBStream_execute_warehouse_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -2227,7 +2238,7 @@ __global__ void SUBStream_execute_warehouse_kernel(
 	}
 }
 
-template <bool Filter>
+template <bool FullTPCC, bool Filter>
 __global__ void SUBStream_execute_district_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -2324,7 +2335,7 @@ __global__ void SUBStream_execute_district_kernel(
 	}
 }
 
-template <bool Filter>
+template <bool FullTPCC, bool Filter>
 __global__ void SUBStream_execute_customer_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -2431,6 +2442,7 @@ __global__ void SUBStream_execute_customer_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -2641,20 +2653,20 @@ __global__ void SUBStream_execute_ycsb_kernel(
 
 // Explicit instantiations also cover GPU-only reducers when CPU assist is enabled.
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
-template __global__ void SUBStream_execute_warehouse_kernel<true>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_warehouse_update_tuple *, WAREHOUSE_Table *, const uint8_t *);
-template __global__ void SUBStream_execute_warehouse_kernel<false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_warehouse_update_tuple *, WAREHOUSE_Table *, const uint8_t *);
+template __global__ void SUBStream_execute_warehouse_kernel<false, true>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_warehouse_update_tuple *, WAREHOUSE_Table *, const uint8_t *);
+template __global__ void SUBStream_execute_warehouse_kernel<false, false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_warehouse_update_tuple *, WAREHOUSE_Table *, const uint8_t *);
 #else
-template __global__ void SUBStream_execute_warehouse_kernel<false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_warehouse_update_tuple *, WAREHOUSE_Table *);
+template __global__ void SUBStream_execute_warehouse_kernel<false, false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_warehouse_update_tuple *, WAREHOUSE_Table *);
 #endif
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
-template __global__ void SUBStream_execute_district_kernel<true>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_district_update_tuple *, DISTRICT_Table *, const uint8_t *);
-template __global__ void SUBStream_execute_district_kernel<false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_district_update_tuple *, DISTRICT_Table *, const uint8_t *);
+template __global__ void SUBStream_execute_district_kernel<false, true>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_district_update_tuple *, DISTRICT_Table *, const uint8_t *);
+template __global__ void SUBStream_execute_district_kernel<false, false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_district_update_tuple *, DISTRICT_Table *, const uint8_t *);
 #else
-template __global__ void SUBStream_execute_district_kernel<false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_district_update_tuple *, DISTRICT_Table *);
+template __global__ void SUBStream_execute_district_kernel<false, false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_district_update_tuple *, DISTRICT_Table *);
 #endif
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
-template __global__ void SUBStream_execute_customer_kernel<true>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_customer_update_tuple *, CUSTOMER_Table *, const uint8_t *);
-template __global__ void SUBStream_execute_customer_kernel<false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_customer_update_tuple *, CUSTOMER_Table *, const uint8_t *);
+template __global__ void SUBStream_execute_customer_kernel<false, true>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_customer_update_tuple *, CUSTOMER_Table *, const uint8_t *);
+template __global__ void SUBStream_execute_customer_kernel<false, false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_customer_update_tuple *, CUSTOMER_Table *, const uint8_t *);
 #else
-template __global__ void SUBStream_execute_customer_kernel<false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_customer_update_tuple *, CUSTOMER_Table *);
+template __global__ void SUBStream_execute_customer_kernel<false, false>(uint32_t *, uint32_t *, uint32_t *, uint32_t *, SUBStream_customer_update_tuple *, CUSTOMER_Table *);
 #endif

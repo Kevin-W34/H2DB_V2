@@ -9,9 +9,9 @@
 #include "tpcc_database.h"
 #include "tpcc_query.h"
 #include "tpcc_random.h"
-#include "gpu_interface.h"
+#include "gpu_interface.cuh"
 
-template<typename HeaderPolicy>
+template<typename HeaderPolicy, bool FullTPCC = false>
 class TPCCCpuWorker : public Worker {
 public:
 	TPCCCpuWorker(uint32_t id, Workload *wl, Database *db)
@@ -129,7 +129,7 @@ protected:
 	// NewOrder Transaction Implementation
 	// ==========================================
 	bool RunNeworder() {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) {
 			throw std::runtime_error("Invalid Database Type");
 		}
@@ -333,7 +333,7 @@ protected:
 	// Payment Transaction Implementation
 	// ==========================================
 	bool RunPayment() {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) throw std::runtime_error("Invalid Database Type");
 		auto start = std::chrono::high_resolution_clock::now();
 		// Shorthands for query data
@@ -426,7 +426,7 @@ protected:
 inline static std::atomic<bool> glb_running_flag{false};
 inline static std::mutex glb_tpcc_running_mtx;
 
-template<typename HeaderPolicy>
+template<typename HeaderPolicy, bool FullTPCC = false>
 class TPCCGpuWorker : public Worker {
 public:
 	TPCCGpuWorker(uint32_t id, Workload *wl, Database *db)
@@ -642,8 +642,7 @@ protected:
 			import_tpcc_queries(workload_->GetConfig(), payment_queries_.data(),
 								TPCC_OP::PAYMENT, gpu_handle_);
 #endif
-			run_gpu(workload_->GetConfig(), gpu_handle_,
-			        db_->get_gpu_db_handle());
+			run_gpu_batch<FullTPCC>(workload_->GetConfig(), gpu_handle_, db_->get_gpu_db_handle());
 		}
 
 		get_gpu_results(workload_->GetConfig(), gpu_handle_,

@@ -138,6 +138,7 @@ public:
 
 	void print_stats();
 
+	template<bool FullTPCC = false>
 	void run(void *gpu_db_handle);
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
@@ -403,11 +404,13 @@ private:
 
 	void clear_auxiliary_struct();
 
+	template<bool FullTPCC>
 	void prepare_tpcc_kernel();
 
 	void prepare_ycsb_kernel();
 };
 
+template<bool FullTPCC>
 __global__ void mark_neworder_warehouse_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -419,6 +422,7 @@ __global__ void mark_neworder_warehouse_kernel(
 	uint32_t *out_flags,
 	EPIC_warehouse_version *out_vals);
 
+template<bool FullTPCC>
 __global__ void mark_neworder_district_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -430,6 +434,7 @@ __global__ void mark_neworder_district_kernel(
 	uint32_t *out_flags,
 	EPIC_district_version *out_vals);
 
+template<bool FullTPCC>
 __global__ void mark_neworder_customer_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -441,6 +446,7 @@ __global__ void mark_neworder_customer_kernel(
 	uint32_t *out_flags,
 	EPIC_customer_version *out_vals);
 
+template<bool FullTPCC>
 __global__ void mark_neworder_stock_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -453,6 +459,7 @@ __global__ void mark_neworder_stock_kernel(
 	EPIC_stock_version *out_vals,
 	ITEM_Table *item_table);
 
+template<bool FullTPCC>
 __global__ void mark_payment_warehouse_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -464,6 +471,7 @@ __global__ void mark_payment_warehouse_kernel(
 	uint32_t *out_flags,
 	EPIC_warehouse_version *out_vals);
 
+template<bool FullTPCC>
 __global__ void mark_payment_district_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -475,6 +483,7 @@ __global__ void mark_payment_district_kernel(
 	uint32_t *out_flags,
 	EPIC_district_version *out_vals);
 
+template<bool FullTPCC>
 __global__ void mark_payment_customer_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -499,6 +508,7 @@ __global__ void extract_sorted_flags_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void generate_warehouse_plan_kernel(
 	uint32_t num_items,
 	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
@@ -508,6 +518,7 @@ __global__ void generate_warehouse_plan_kernel(
 	EPIC_warehouse_version *sorted_vals,
 	EPIC_Access_Plan *out_plan);
 
+template<bool FullTPCC>
 __global__ void generate_district_plan_kernel(
 	uint32_t num_items,
 	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
@@ -517,6 +528,7 @@ __global__ void generate_district_plan_kernel(
 	EPIC_district_version *sorted_vals,
 	EPIC_Access_Plan *out_plan);
 
+template<bool FullTPCC>
 __global__ void generate_customer_plan_kernel(
 	uint32_t num_items,
 	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
@@ -526,6 +538,7 @@ __global__ void generate_customer_plan_kernel(
 	EPIC_customer_version *sorted_vals,
 	EPIC_Access_Plan *out_plan);
 
+template<bool FullTPCC>
 __global__ void generate_stock_plan_kernel(
 	uint32_t num_items,
 	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
@@ -536,6 +549,7 @@ __global__ void generate_stock_plan_kernel(
 	EPIC_Access_Plan *out_plan);
 
 
+template<bool FullTPCC>
 __global__ void execute_warehouse_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -548,6 +562,7 @@ __global__ void execute_warehouse_kernel(
 	uint32_t *sorted_keys,
 	WAREHOUSE_Table *tbl_warehouse);
 
+template<bool FullTPCC>
 __global__ void execute_district_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -560,6 +575,7 @@ __global__ void execute_district_kernel(
 	uint32_t *sorted_keys,
 	DISTRICT_Table *tbl_district);
 
+template<bool FullTPCC>
 __global__ void execute_customer_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -572,6 +588,7 @@ __global__ void execute_customer_kernel(
 	uint32_t *sorted_keys,
 	CUSTOMER_Table *tbl_customer);
 
+template<bool FullTPCC>
 __global__ void execute_stock_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,

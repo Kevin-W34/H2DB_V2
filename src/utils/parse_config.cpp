@@ -2,24 +2,26 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 
 #include "cc_config.h"
 #include "workload_config.h"
 
 void print_help() {
-	std::cout << "Usage: ./tpcc_test [options]" << std::endl
+	std::cout << "Usage: ./H2DB [options]" << std::endl
 			<< "Options:" << std::endl
-			<< "  --cc                    Set concurrency control method (default: 0)" << std::endl
-			<< "  --scale-factor <int>    Set TPC-C Scale Factor (default: 4) or YCSB Scale Factor (default: 1)"
+			<< "  --cc <int>               Set concurrency control method (default: 11)" << std::endl
+			<< "  --scale-factor <int>    Warehouse count or YCSB size in millions (default: 8)"
 			<< std::endl
-			<< "  --threads <int>         Set number of worker threads (default: 4)" << std::endl
+			<< "  --threads <int>         Set number of worker threads (default: 8)" << std::endl
 			<< "  --duration <int>        Set benchmark duration in seconds (default: 10)" << std::endl
-			<< "  --benchmark <int>       Set benchmark TPCC: 0, YCSB, 1 (default: 0)" << std::endl
+			<< "  --benchmark <int>       0: TPC-C (default), 1: YCSB" << std::endl
+			<< "  --tpcc-full <0|1>       0: simplified (default), 1: full NewOrder + Payment (reserved)" << std::endl
 			<< "  --use-gpu <0|1>         Enable GPU (default: 1)" << std::endl
-			<< "  --gpu-device <int>      Set CUDA device id in [0, n-1] (default: 0)" << std::endl
+			<< "  --gpu-device <int>      Set CUDA device id in [0, n-1] (default: 4)" << std::endl
 			<< "  --batch-size <int>      Set GPU batch size (default: 8192)" << std::endl
 			<< "  --txn-rate <float>      TPC-C NewOrder fraction in [0,1] (default: 0.5)" << std::endl
-			<< "  --txn-dist <float>      Set distribution of transactions (default: 0.5)" << std::endl
+			<< "  --txn-dist <float>      YCSB Zipf parameter (default: 0.9)" << std::endl
 			<< "  --read-ratio <float>    Set read ratio (default: 0.1)" << std::endl
 			<< "  --ycsb-seed <uint>      YCSB worker seed base (0: random)" << std::endl
 			<< "  --help                  Show this help message" << std::endl;
@@ -45,6 +47,7 @@ WorkloadConfig parse_config(int argc, char **argv) {
 		std::string arg = argv[i];
 		if (arg == "--help") {
 			print_help();
+			std::exit(EXIT_SUCCESS);
 		} else if (arg == "--cc") {
 			if (i + 1 < argc) config.selected_cc = std::stoi(argv[++i]);
 		} else if (arg == "--scale-factor") {
@@ -55,6 +58,12 @@ WorkloadConfig parse_config(int argc, char **argv) {
 			if (i + 1 < argc) config.duration_seconds = std::stoi(argv[++i]);
 		} else if (arg == "--benchmark") {
 			if (i + 1 < argc) config.benchmark = std::stoi(argv[++i]);
+		} else if (arg == "--tpcc-full") {
+			if (++i == argc) throw std::invalid_argument("--tpcc-full requires 0 or 1");
+			const std::string value = argv[i];
+			if (value != "0" && value != "1")
+				throw std::invalid_argument("--tpcc-full requires 0 or 1");
+			config.tpcc_full = value == "1";
 		} else if (arg == "--use-gpu") {
 			if (i + 1 < argc) config.use_gpu = (std::stoi(argv[++i]) != 0);
 		} else if (arg == "--gpu-device") {
@@ -85,8 +94,10 @@ WorkloadConfig parse_config(int argc, char **argv) {
 		} else if (arg == "--read-ratio") {
 			if (i + 1 < argc) config.read_ratio = std::stof(argv[++i]);
 		} else {
-			std::cerr << "Unknown argument: " << arg << std::endl;
+			throw std::invalid_argument("Unknown argument: " + arg);
 		}
 	}
+	if (config.tpcc_full && config.benchmark != TPCC)
+		throw std::invalid_argument("--tpcc-full 1 requires --benchmark 0 (TPC-C)");
 	return config;
 }

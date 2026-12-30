@@ -172,17 +172,18 @@ void SUBHandle::print_stats() {
 	std::cout << "  [SUBHandle] avg abort cnt : " << total_abort_cnt_ / batch_cnt_ << std::endl;
 }
 
+template<bool FullTPCC>
 void SUBHandle::run(void *gpu_db_handle) {
 	auto start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 	if (config_.benchmark == TPCC) {
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
-		SUB_prepare_customer_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+		SUB_prepare_customer_kernel<FullTPCC><<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
 			neworder_size_, payment_size_,
 			neworder_query_d_, payment_query_d_, neworder_results_d_,
 			payment_results_d_, txn_aux_d_, tbl_customer_record_d_,
 			tpcc_db->get_customer_clast_index());
-		SUB_prepare_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+		SUB_prepare_stock_kernel<FullTPCC><<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
 			neworder_size_, payment_size_,
 			neworder_query_d_, payment_query_d_, neworder_results_d_,
 			payment_results_d_, txn_aux_d_, tbl_stock_record_d_,
@@ -190,18 +191,18 @@ void SUBHandle::run(void *gpu_db_handle) {
 
 		// CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 		// CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
-		prepare_kernel();
+		prepare_kernel<FullTPCC>();
 
-		SUB_execute_customer_kernel<<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
+		SUB_execute_customer_kernel<FullTPCC><<<(tbl_customer_size_ + 255) / 256,256,0,customer_stream_>>>(
 			neworder_size_, payment_size_,
 			neworder_query_d_, payment_query_d_, neworder_results_d_,
 			payment_results_d_, txn_aux_d_, tbl_customer_record_d_, tpcc_db->get_customer());
-		SUB_execute_stock_kernel<<<(tbl_stock_size_ + 255) / 256,256,0,stock_stream_>>>(
+		SUB_execute_stock_kernel<FullTPCC><<<(tbl_stock_size_ + 255) / 256,256,0,stock_stream_>>>(
 			neworder_size_, payment_size_,
 			neworder_query_d_, payment_query_d_, neworder_results_d_,
 			payment_results_d_, txn_aux_d_, tbl_stock_record_d_, tpcc_db->get_stock());
 
-		tpcc_async_cpu_process(tpcc_db);
+		tpcc_async_cpu_process<FullTPCC>(tpcc_db);
 
 		CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 		CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
@@ -213,6 +214,8 @@ void SUBHandle::run(void *gpu_db_handle) {
 	++batch_cnt_;
 	clear_auxiliary_struct();
 }
+
+template void SUBHandle::run<false>(void *);
 
 void SUBHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
 	// std::cout << "[SUBHandle] commit cnt:" << commit_cnt_ << ", abort cnt:" << abort_cnt_ << std::endl;
@@ -286,6 +289,7 @@ void SUBHandle::clear_auxiliary_struct() {
 		sizeof(SUB_table_record),cudaMemcpyHostToDevice,copy_stream_));
 }
 
+template<bool FullTPCC>
 void SUBHandle::prepare_kernel() {
 	cub::DeviceScan::ExclusiveSum(
 		customer_query_cnt_temp_storage_, customer_query_cnt_temp_storage_bytes_,
@@ -307,14 +311,14 @@ void SUBHandle::prepare_kernel() {
 	// CUDA_CHECK(cudaStreamSynchronize(customer_stream_));
 	// CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 
-	SUB_compact_value_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+	SUB_compact_value_kernel<FullTPCC><<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
 		tbl_customer_record_h_->query_record, tbl_customer_record_h_->query_txn_id,
 		tbl_customer_record_h_->query_offset, tbl_customer_record_h_->query_mark_offset,
 		tbl_customer_record_h_->record_inside_offset, tbl_customer_record_h_->query_mark,
 		tbl_customer_size_, tbl_customer_record_h_->uni_record_id,
 		tbl_customer_record_h_->query_record_out, tbl_customer_record_h_->query_txn_id_out,
 		&tbl_customer_record_d_->cur_offset);
-	SUB_compact_value_kernel<<<(neworder_size_ * MAX_OL_CNT + 255) / 256,256,0,stock_stream_>>>(
+	SUB_compact_value_kernel<FullTPCC><<<(neworder_size_ * MAX_OL_CNT + 255) / 256,256,0,stock_stream_>>>(
 		tbl_stock_record_h_->query_record, tbl_stock_record_h_->query_txn_id,
 		tbl_stock_record_h_->query_offset, tbl_stock_record_h_->query_mark_offset,
 		tbl_stock_record_h_->record_inside_offset, tbl_stock_record_h_->query_mark,
@@ -334,6 +338,7 @@ void SUBHandle::prepare_kernel() {
 	// CUDA_CHECK(cudaStreamSynchronize(stock_stream_));
 }
 
+template<bool FullTPCC>
 void SUBHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 	auto i = 0, j = 0;
 	auto tbl_warehouse = tpcc_db->get_warehouse_cpu();
@@ -373,6 +378,7 @@ void SUBHandle::tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db) {
 	}
 }
 
+template<bool FullTPCC>
 __global__ void SUB_prepare_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -430,6 +436,7 @@ __global__ void SUB_prepare_customer_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void SUB_prepare_stock_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -490,6 +497,7 @@ __global__ void SUB_prepare_stock_kernel(
 }
 
 
+template<bool FullTPCC>
 __global__ void SUB_compact_value_kernel(
 	const uint32_t *keys,
 	const uint32_t *values,
@@ -519,6 +527,7 @@ __global__ void SUB_compact_value_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void SUB_execute_customer_kernel(int neworder_cnt, int payment_cnt,
                                             TPCC_Neworder_query *neworder_query,
                                             TPCC_Payment_query *payment_query,
@@ -615,6 +624,7 @@ __global__ void SUB_execute_customer_kernel(int neworder_cnt, int payment_cnt,
 	}
 }
 
+template<bool FullTPCC>
 __global__ void SUB_execute_stock_kernel(int neworder_cnt, int payment_cnt,
                                          TPCC_Neworder_query *neworder_query,
                                          TPCC_Payment_query *payment_query,

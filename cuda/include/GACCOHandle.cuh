@@ -84,6 +84,7 @@ public:
 
 	void print_stats();
 
+	template<bool FullTPCC = false>
 	void run(void *gpu_db_handle);
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
@@ -330,13 +331,16 @@ private:
 
 	void clear_auxiliary_struct();
 
+	template<bool FullTPCC>
 	void prepare_neworder_auxiliary();
 
+	template<bool FullTPCC>
 	void prepare_payment_auxiliary();
 
 	void prepare_ycsb_auxiliary();
 };
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -356,6 +360,7 @@ __global__ void prepare_neworder_kernel(
 	GACCO_Auxiliary_Table *tbl_item_auxiliary,
 	const CUSTOMER_clast_index *customer_clast_index);
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_warehouse_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -366,6 +371,7 @@ __global__ void prepare_neworder_warehouse_kernel(
 	GACCO_Access_Table *tbl_warehouse_record,
 	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary);
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_district_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -376,6 +382,7 @@ __global__ void prepare_neworder_district_kernel(
 	GACCO_Access_Table *tbl_district_record,
 	GACCO_Auxiliary_Table *tbl_district_auxiliary);
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -387,6 +394,7 @@ __global__ void prepare_neworder_customer_kernel(
 	GACCO_Auxiliary_Table *tbl_customer_auxiliary,
 	const CUSTOMER_clast_index *customer_clast_index);
 
+template<bool FullTPCC>
 __global__ void prepare_neworder_stock_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -397,6 +405,7 @@ __global__ void prepare_neworder_stock_kernel(
 	GACCO_Access_Table *tbl_stock_record,
 	GACCO_Auxiliary_Table *tbl_stock_auxiliary);
 
+template<bool FullTPCC>
 __global__ void prepare_payment_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -416,6 +425,7 @@ __global__ void prepare_payment_kernel(
 	GACCO_Auxiliary_Table *tbl_item_auxiliary,
 	const CUSTOMER_clast_index *customer_clast_index);
 
+template<bool FullTPCC>
 __global__ void prepare_payment_warehouse_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -426,6 +436,7 @@ __global__ void prepare_payment_warehouse_kernel(
 	GACCO_Access_Table *tbl_warehouse_record,
 	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary);
 
+template<bool FullTPCC>
 __global__ void prepare_payment_district_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -437,6 +448,7 @@ __global__ void prepare_payment_district_kernel(
 	GACCO_Auxiliary_Table *tbl_district_auxiliary
 );
 
+template<bool FullTPCC>
 __global__ void prepare_payment_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -448,6 +460,7 @@ __global__ void prepare_payment_customer_kernel(
 	GACCO_Auxiliary_Table *tbl_customer_auxiliary,
 	const CUSTOMER_clast_index *customer_clast_index);
 
+template<bool FullTPCC>
 __global__ void exec_neworder_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -469,6 +482,7 @@ __global__ void exec_neworder_kernel(
 	GACCO_Auxiliary_Table *tbl_orderline_auxiliary, GACCO_Auxiliary_Table *tbl_stock_auxiliary,
 	GACCO_Auxiliary_Table *tbl_item_auxiliary);
 
+template<bool FullTPCC>
 __global__ void exec_neworder_warehouse_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -481,6 +495,7 @@ __global__ void exec_neworder_warehouse_kernel(
 	GACCO_Access_Table *tbl_warehouse_record,
 	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary);
 
+template<bool FullTPCC>
 __global__ void exec_neworder_district_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -493,6 +508,7 @@ __global__ void exec_neworder_district_kernel(
 	GACCO_Access_Table *tbl_district_record,
 	GACCO_Auxiliary_Table *tbl_district_auxiliary);
 
+template<bool FullTPCC>
 __global__ void exec_neworder_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -505,6 +521,7 @@ __global__ void exec_neworder_customer_kernel(
 	GACCO_Access_Table *tbl_customer_record,
 	GACCO_Auxiliary_Table *tbl_customer_auxiliary);
 
+template<bool FullTPCC>
 __global__ void exec_neworder_stock_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -517,6 +534,7 @@ __global__ void exec_neworder_stock_kernel(
 	GACCO_Access_Table *tbl_stock_record, GACCO_Access_Table *tbl_item_record,
 	GACCO_Auxiliary_Table *tbl_stock_auxiliary, GACCO_Auxiliary_Table *tbl_item_auxiliary);
 
+template<bool FullTPCC>
 __global__ void exec_payment_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -538,6 +556,7 @@ __global__ void exec_payment_kernel(
 	GACCO_Auxiliary_Table *tbl_orderline_auxiliary, GACCO_Auxiliary_Table *tbl_stock_auxiliary,
 	GACCO_Auxiliary_Table *tbl_item_auxiliary);
 
+template<bool FullTPCC>
 __global__ void exec_payment_warehouse_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -550,6 +569,7 @@ __global__ void exec_payment_warehouse_kernel(
 	GACCO_Access_Table *tbl_warehouse_record,
 	GACCO_Auxiliary_Table *tbl_warehouse_auxiliary);
 
+template<bool FullTPCC>
 __global__ void exec_payment_district_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -562,6 +582,7 @@ __global__ void exec_payment_district_kernel(
 	GACCO_Access_Table *tbl_district_record,
 	GACCO_Auxiliary_Table *tbl_district_auxiliary);
 
+template<bool FullTPCC>
 __global__ void exec_payment_customer_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,

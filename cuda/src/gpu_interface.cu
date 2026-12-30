@@ -1,6 +1,7 @@
 #include "gpu_interface.cuh"
 
 #include <cstdlib>
+#include <stdexcept>
 #include <iostream>
 
 #include "cc_config.h"
@@ -37,6 +38,36 @@ void set_cuda_device(const WorkloadConfig &config) {
 	CUDA_CHECK(cudaSetDevice(device_id));
 }
 }
+
+template<bool FullTPCC>
+void run_gpu_batch(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle) {
+	if (config.use_gpu) {
+		set_cuda_device(config);
+		if (config.selected_cc == LTPG) {
+			static_cast<LTPGHandle *>(gpu_handle)->run<FullTPCC>(gpu_db_handle);
+		} else if (config.selected_cc == GACCO) {
+			static_cast<GACCOHandle *>(gpu_handle)->run<FullTPCC>(gpu_db_handle);
+		} else if (config.selected_cc == SUB) {
+			static_cast<SUBHandle *>(gpu_handle)->run<FullTPCC>(gpu_db_handle);
+		} else if (config.selected_cc == SUBSTREAM) {
+			static_cast<SUBStreamHandle *>(gpu_handle)->run<FullTPCC>(gpu_db_handle);
+		} else if (config.selected_cc == EPIC) {
+			static_cast<EPICHandle *>(gpu_handle)->run<FullTPCC>(gpu_db_handle);
+		} else if (config.selected_cc == THEO) {
+			static_cast<THEOHandle *>(gpu_handle)->run<FullTPCC>(gpu_db_handle);
+		} else {
+			std::cout << "Invalid CC" << std::endl;
+		}
+	}
+}
+
+// Full mode remains unavailable even for direct callers of the CUDA bridge.
+template<>
+void run_gpu_batch<true>(const WorkloadConfig &, void *, void *) {
+	throw std::logic_error("Full TPC-C GPU execution is not implemented yet");
+}
+
+template void run_gpu_batch<false>(const WorkloadConfig &, void *, void *);
 
 extern "C" {
 void init_gpu_db(const WorkloadConfig &config, void *&gpu_db_handle) {
@@ -231,24 +262,11 @@ void import_ycsb_queries(const WorkloadConfig &config, void *export_queries,
 }
 
 void run_gpu(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle) {
-	if (config.use_gpu) {
-		set_cuda_device(config);
-		if (config.selected_cc == LTPG) {
-			static_cast<LTPGHandle *>(gpu_handle)->run(gpu_db_handle);
-		} else if (config.selected_cc == GACCO) {
-			static_cast<GACCOHandle *>(gpu_handle)->run(gpu_db_handle);
-		} else if (config.selected_cc == SUB) {
-			static_cast<SUBHandle *>(gpu_handle)->run(gpu_db_handle);
-		} else if (config.selected_cc == SUBSTREAM) {
-			static_cast<SUBStreamHandle *>(gpu_handle)->run(gpu_db_handle);
-		} else if (config.selected_cc == EPIC) {
-			static_cast<EPICHandle *>(gpu_handle)->run(gpu_db_handle);
-		} else if (config.selected_cc == THEO) {
-			static_cast<THEOHandle *>(gpu_handle)->run(gpu_db_handle);
-		} else {
-			std::cout << "Invalid CC" << std::endl;
-		}
-	}
+	// Compatibility entry point for YCSB and untyped callers. TPC-C workers
+	// call run_gpu_batch<FullTPCC> directly and never test the mode per batch.
+	if (config.benchmark == TPCC && config.tpcc_full)
+		return run_gpu_batch<true>(config, gpu_handle, gpu_db_handle);
+	run_gpu_batch<false>(config, gpu_handle, gpu_db_handle);
 }
 
 const YCSBSlot *get_gpu_ycsb_results(const WorkloadConfig &config, void *gpu_handle) {

@@ -169,6 +169,7 @@ public:
 
 	void print_stats();
 
+	template<bool FullTPCC = false>
 	void run(void *gpu_db_handle);
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
@@ -340,8 +341,10 @@ private:
 
 	void clear_auxiliary_struct();
 
+	template<bool FullTPCC>
 	void prepare_tpcc_kernel(TPCCGPUDatabase *tpcc_db);
 #if H2DB_SUBSTREAM_ENABLE_CUSTOMER_VALIDATION
+	template<bool FullTPCC>
 	void validate_tpcc_customer(TPCCGPUDatabase *tpcc_db);
 	cudaStream_t customer_validate_stream_{nullptr};
 	cudaEvent_t customer_prepare_ready_{nullptr};
@@ -349,10 +352,12 @@ private:
 
 	void prepare_ycsb_kernel();
 
+	template<bool FullTPCC>
 	void tpcc_async_cpu_process(TPCCGPUDatabase *tpcc_db);
-	template <bool Filter>
+	template <bool FullTPCC, bool Filter>
 	void tpcc_async_cpu_process_impl(TPCCGPUDatabase *tpcc_db);
 
+	template<bool FullTPCC>
 	void tpcc_async_gpu_process(TPCCGPUDatabase *tpcc_db);
 
 	void ycsb_async_cpu_process(YCSBGPUDatabase *ycsb_db);
@@ -833,6 +838,7 @@ private:
 #endif
 };
 
+template<bool FullTPCC>
 __global__ void flatten_warehouse_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -843,6 +849,7 @@ __global__ void flatten_warehouse_updates_kernel(
 	uint32_t *out_keys,
 	SUBStream_warehouse_update_tuple *out_vals);
 
+template<bool FullTPCC>
 __global__ void flatten_district_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -853,6 +860,7 @@ __global__ void flatten_district_updates_kernel(
 	uint32_t *out_keys,
 	SUBStream_district_update_tuple *out_vals);
 
+template<bool FullTPCC>
 __global__ void flatten_customer_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -868,6 +876,7 @@ __global__ void flatten_customer_updates_kernel(
 #endif
 );
 
+template<bool FullTPCC>
 __global__ void flatten_stock_updates_kernel(
 	int neworder_cnt, int payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -888,7 +897,7 @@ __host__ __device__ __forceinline__ bool substream_txn_valid(const uint8_t *mask
 }
 
 // Filter=true requires a final non-null mask; Filter=false never reads it.
-template <bool Filter = false>
+template <bool FullTPCC, bool Filter = false>
 __global__ void SUBStream_execute_warehouse_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -901,7 +910,7 @@ __global__ void SUBStream_execute_warehouse_kernel(
 #endif
 );
 
-template <bool Filter = false>
+template <bool FullTPCC, bool Filter = false>
 __global__ void SUBStream_execute_district_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -914,7 +923,7 @@ __global__ void SUBStream_execute_district_kernel(
 #endif
 );
 
-template <bool Filter = false>
+template <bool FullTPCC, bool Filter = false>
 __global__ void SUBStream_execute_customer_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -927,6 +936,7 @@ __global__ void SUBStream_execute_customer_kernel(
 #endif
 );
 
+template<bool FullTPCC>
 __global__ void SUBStream_execute_stock_kernel(
 	uint32_t *num_unique,
 	uint32_t *unique_keys,
@@ -967,6 +977,7 @@ __global__ void SUBStream_execute_ycsb_kernel(
 // One thread owns each customer segment. Flatten places tuples at txn_id and
 // stable SortPairs preserves that order within each customer. Each transaction
 // has exactly one customer tuple, hence a single writer to txn_valid[txn_id].
+template<bool FullTPCC>
 static __global__ void validate_customer_balance_kernel(
     const uint32_t *num_unique, const uint32_t *keys,
     const uint32_t *counts, const uint32_t *offsets,

@@ -24,6 +24,7 @@ struct alignas(16) WorkloadConfig {
 	int gpu_device_id[MAX_GPU_SIZE];
 	int gpu_device_cnt;
 	bool use_gpu;
+	bool tpcc_full{false}; // Full NewOrder / Payment path, selected before database setup.
 	float read_ratio;
 	float txn_dist;
 	uint32_t ycsb_seed; // zero keeps random seeding
@@ -56,6 +57,8 @@ inline void print_config(const WorkloadConfig &config) {
 	}
 
 	if (config.benchmark == TPCC) {
+		std::cout << std::left << std::setw(width) << "TPC-C Mode:"
+		          << (config.tpcc_full ? "full" : "simplified") << " (NewOrder + Payment)" << std::endl;
 		std::cout << std::left << std::setw(width) << "Transaction Rate:" << config.txn_rate * 100.0
 				<< "% (NewOrder)" << std::endl;
 	} else {

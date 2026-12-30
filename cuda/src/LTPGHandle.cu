@@ -151,13 +151,14 @@ void LTPGHandle::print_stats() {
 }
 
 
+template<bool FullTPCC>
 void LTPGHandle::run(void *gpu_db_handle) {
 	auto start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
 	if (config_.benchmark == TPCC) {
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 		if (neworder_size_ > 0) {
-			LTPG_execute_neworder_warehouse_kernel<<<(neworder_size_ + 255) / 256,256,0,w_n_stream_>>>(
+			LTPG_execute_neworder_warehouse_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,w_n_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -166,7 +167,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
 				tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
 				tbl_stock_marker_d_, tbl_item_marker_d_);
-			LTPG_execute_neworder_district_kernel<<<(neworder_size_ + 255) / 256,256,0,d_n_stream_>>>(
+			LTPG_execute_neworder_district_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,d_n_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -175,7 +176,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
 				tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
 				tbl_stock_marker_d_, tbl_item_marker_d_);
-			LTPG_execute_neworder_customer_kernel<<<(neworder_size_ + 255) / 256,256,0,c_n_stream_>>>(
+			LTPG_execute_neworder_customer_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,c_n_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -184,7 +185,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
 				tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
 				tbl_stock_marker_d_, tbl_item_marker_d_);
-			LTPG_execute_neworder_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,s_n_stream_>>>(
+			LTPG_execute_neworder_stock_kernel<FullTPCC><<<(neworder_size_ * 16 + 255) / 256,256,0,s_n_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -195,7 +196,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				tbl_stock_marker_d_, tbl_item_marker_d_);
 		}
 		if (payment_size_ > 0) {
-			LTPG_execute_payment_warehouse_kernel<<<(payment_size_ + 255) / 256,256,0,w_p_stream_>>>(
+			LTPG_execute_payment_warehouse_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,w_p_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -204,7 +205,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
 				tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
 				tbl_stock_marker_d_, tbl_item_marker_d_);
-			LTPG_execute_payment_district_kernel<<<(payment_size_ + 255) / 256,256,0,d_p_stream_>>>(
+			LTPG_execute_payment_district_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,d_p_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -213,7 +214,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
 				tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
 				tbl_stock_marker_d_, tbl_item_marker_d_);
-			LTPG_execute_payment_customer_kernel<<<(payment_size_ + 255) / 256,256,0,c_p_stream_>>>(
+			LTPG_execute_payment_customer_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,c_p_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -237,7 +238,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 		}
 
 		if (neworder_size_ > 0) {
-			ltpg_validate_neworder_warehouse_kernel<<<(neworder_size_ + 255) / 256,256,0,w_n_stream_>>>(
+			ltpg_validate_neworder_warehouse_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,w_n_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -246,7 +247,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
 				tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
 				tbl_stock_marker_d_, tbl_item_marker_d_);
-			ltpg_validate_neworder_district_kernel<<<(neworder_size_ + 255) / 256,256,0,d_n_stream_>>>(
+			ltpg_validate_neworder_district_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,d_n_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -255,7 +256,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
 				tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
 				tbl_stock_marker_d_, tbl_item_marker_d_);
-			ltpg_validate_neworder_customer_kernel<<<(neworder_size_ + 255) / 256,256,0,c_n_stream_>>>(
+			ltpg_validate_neworder_customer_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,c_n_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -264,7 +265,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				txn_aux_d_, tbl_warehouse_marker_d_, tbl_district_marker_d_, tbl_customer_marker_d_,
 				tbl_history_marker_d_, tbl_neworder_marker_d_, tbl_order_marker_d_, tbl_orderline_marker_d_,
 				tbl_stock_marker_d_, tbl_item_marker_d_);
-			ltpg_validate_neworder_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,s_n_stream_>>>(
+			ltpg_validate_neworder_stock_kernel<FullTPCC><<<(neworder_size_ * 16 + 255) / 256,256,0,s_n_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -275,7 +276,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				tbl_stock_marker_d_, tbl_item_marker_d_);
 		}
 		if (payment_size_ > 0) {
-			ltpg_validate_payment_customer_kernel<<<(payment_size_ + 255) / 256,256,0,c_p_stream_>>>(
+			ltpg_validate_payment_customer_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,c_p_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -297,7 +298,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 		}
 
 		if (neworder_size_ > 0) {
-			ltpg_commit_neworder_kernel<<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
+			ltpg_commit_neworder_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,n_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -308,7 +309,7 @@ void LTPGHandle::run(void *gpu_db_handle) {
 				tbl_stock_marker_d_, tbl_item_marker_d_);
 		}
 		if (payment_size_ > 0) {
-			ltpg_commit_payment_kernel<<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
+			ltpg_commit_payment_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,p_stream_>>>(
 				tpcc_db->get_warehouse(), tpcc_db->get_district(), tpcc_db->get_customer(),
 				tpcc_db->get_history(), tpcc_db->get_neworder(), tpcc_db->get_order(),
 				tpcc_db->get_orderline(), tpcc_db->get_stock(), tpcc_db->get_item(),
@@ -350,6 +351,8 @@ void LTPGHandle::run(void *gpu_db_handle) {
 	exec_time_ += std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count();
 	clear_auxiliary_struct();
 }
+
+template void LTPGHandle::run<false>(void *);
 
 void LTPGHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
 	CUDA_CHECK(cudaStreamSynchronize(exec_stream_));
@@ -416,6 +419,7 @@ void LTPGHandle::clear_auxiliary_struct() {
 	}
 }
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -627,6 +631,7 @@ __global__ void LTPG_execute_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_neworder_warehouse_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -656,6 +661,7 @@ __global__ void LTPG_execute_neworder_warehouse_kernel(
 	                          neworder_queries[thID].txn_id);
 }
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_neworder_district_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -683,6 +689,7 @@ __global__ void LTPG_execute_neworder_district_kernel(
 	                          neworder_queries[thID].txn_id);
 }
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_neworder_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -714,6 +721,7 @@ __global__ void LTPG_execute_neworder_customer_kernel(
 	                          neworder_queries[thID].txn_id);
 }
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_neworder_stock_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -749,6 +757,7 @@ __global__ void LTPG_execute_neworder_stock_kernel(
 	                           neworder_queries[q_offset].txn_id);
 }
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_payment_warehouse_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -774,6 +783,7 @@ __global__ void LTPG_execute_payment_warehouse_kernel(
 	ltpg_write_conflict_marker(idx, warehouse_cm, payment_queries[thID].txn_id);
 }
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_payment_district_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -801,6 +811,7 @@ __global__ void LTPG_execute_payment_district_kernel(
 	ltpg_write_conflict_marker(idx, district_cm, payment_queries[thID].txn_id);
 }
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_payment_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -837,6 +848,7 @@ __global__ void LTPG_execute_payment_customer_kernel(
 	ltpg_write_conflict_marker(idx, customer_cm, payment_queries[thID].txn_id);
 }
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -1029,6 +1041,7 @@ __global__ void ltpg_validate_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_neworder_warehouse_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -1057,6 +1070,7 @@ __global__ void ltpg_validate_neworder_warehouse_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_neworder_district_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -1087,6 +1101,7 @@ __global__ void ltpg_validate_neworder_district_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_neworder_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -1117,6 +1132,7 @@ __global__ void ltpg_validate_neworder_customer_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_neworder_stock_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -1155,6 +1171,7 @@ __global__ void ltpg_validate_neworder_stock_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_payment_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -1189,6 +1206,7 @@ __global__ void ltpg_validate_payment_customer_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void ltpg_commit_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -1269,6 +1287,7 @@ __global__ void ltpg_commit_kernel(
 	__syncthreads();
 }
 
+template<bool FullTPCC>
 __global__ void ltpg_commit_neworder_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -1311,6 +1330,7 @@ __global__ void ltpg_commit_neworder_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void ltpg_commit_payment_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,

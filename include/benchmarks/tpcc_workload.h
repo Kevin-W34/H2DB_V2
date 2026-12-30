@@ -10,7 +10,7 @@
 #include "tpcc_worker.h"
 #include "tpcc_random.h" // 假设有一个随机数生成器
 
-template<class HeaderPolicy>
+template<class HeaderPolicy, bool FullTPCC = false>
 class TPCCCPUWorkload : public Workload {
 public:
 	TPCCCPUWorkload(const WorkloadConfig &config, Database *db)
@@ -22,11 +22,11 @@ protected:
 
 	// 工厂方法实现
 	std::unique_ptr<Worker> CreateWorker(uint32_t id) override {
-		return std::make_unique<TPCCCpuWorker<HeaderPolicy> >(id, this, db_);
+		return std::make_unique<TPCCCpuWorker<HeaderPolicy, FullTPCC> >(id, this, db_);
 	}
 
 	void LoadData() override {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) throw std::runtime_error("Invalid Database Type");
 
 		// 1. Load Items (固定 100,000)
@@ -72,7 +72,7 @@ protected:
 	}
 
 	void LoadStock(Database *db, int w_id) {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) throw std::runtime_error("Invalid Database Type");
 
 		std::vector<STOCK_Table> stocks;
@@ -90,7 +90,7 @@ protected:
 	}
 
 	void LoadDistricts(Database *db, int w_id) {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) throw std::runtime_error("Invalid Database Type");
 
 		std::vector<DISTRICT_Table> districts;
@@ -111,7 +111,7 @@ protected:
 	}
 
 	void LoadCustomers(Database *db, int w_id, int d_id) {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) throw std::runtime_error("Invalid Database Type");
 
 		std::vector<CUSTOMER_Table> customers;
@@ -163,7 +163,7 @@ protected:
 	}
 };
 
-template<class HeaderPolicy>
+template<class HeaderPolicy, bool FullTPCC = false>
 class TPCCGPUWorkload : public Workload {
 public:
 	TPCCGPUWorkload(const WorkloadConfig &config, Database *db)
@@ -175,11 +175,11 @@ protected:
 
 	// 工厂方法实现
 	std::unique_ptr<Worker> CreateWorker(uint32_t id) override {
-		return std::make_unique<TPCCGpuWorker<HeaderPolicy> >(id, this, db_);
+		return std::make_unique<TPCCGpuWorker<HeaderPolicy, FullTPCC> >(id, this, db_);
 	}
 
 	void LoadData() override {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) throw std::runtime_error("Invalid Database Type");
 
 		// 1. Load Items (固定 100,000)
@@ -219,7 +219,7 @@ protected:
 	}
 
 	void LoadStock(Database *db, int w_id) {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) throw std::runtime_error("Invalid Database Type");
 
 		std::vector<STOCK_Table> stocks;
@@ -237,7 +237,7 @@ protected:
 	}
 
 	void LoadDistricts(Database *db, int w_id) {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) throw std::runtime_error("Invalid Database Type");
 
 		std::vector<DISTRICT_Table> districts;
@@ -258,7 +258,7 @@ protected:
 	}
 
 	void LoadCustomers(Database *db, int w_id, int d_id) {
-		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy> *>(db_);
+		auto tpcc_db = static_cast<TPCCDatabase<HeaderPolicy, FullTPCC> *>(db_);
 		if (!tpcc_db) throw std::runtime_error("Invalid Database Type");
 
 		std::vector<CUSTOMER_Table> customers;

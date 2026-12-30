@@ -80,6 +80,7 @@ public:
 
 	void print_stats();
 
+	template<bool FullTPCC = false>
 	void run(void *gpu_db_handle);
 
 	void get_results(uint32_t &commit_cnt, uint32_t &abort_cnt);
@@ -260,6 +261,7 @@ __device__ inline void ltpg_read_conflict_marker(
 	atomicMin(&marker[idx].r_txn_id_, txn_id);
 }
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -278,6 +280,7 @@ __global__ void LTPG_execute_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_neworder_warehouse_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -296,6 +299,7 @@ __global__ void LTPG_execute_neworder_warehouse_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_neworder_district_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -314,6 +318,7 @@ __global__ void LTPG_execute_neworder_district_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_neworder_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -332,6 +337,7 @@ __global__ void LTPG_execute_neworder_customer_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_neworder_stock_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -350,6 +356,7 @@ __global__ void LTPG_execute_neworder_stock_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_payment_warehouse_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -368,6 +375,7 @@ __global__ void LTPG_execute_payment_warehouse_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_payment_district_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -386,6 +394,7 @@ __global__ void LTPG_execute_payment_district_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void LTPG_execute_payment_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -404,6 +413,7 @@ __global__ void LTPG_execute_payment_customer_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -422,6 +432,7 @@ __global__ void ltpg_validate_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_neworder_warehouse_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -440,6 +451,7 @@ __global__ void ltpg_validate_neworder_warehouse_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_neworder_district_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -458,6 +470,7 @@ __global__ void ltpg_validate_neworder_district_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_neworder_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -476,6 +489,7 @@ __global__ void ltpg_validate_neworder_customer_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_neworder_stock_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -494,6 +508,7 @@ __global__ void ltpg_validate_neworder_stock_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void ltpg_validate_payment_customer_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -512,6 +527,7 @@ __global__ void ltpg_validate_payment_customer_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void ltpg_commit_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -530,6 +546,7 @@ __global__ void ltpg_commit_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void ltpg_commit_neworder_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,
@@ -548,6 +565,7 @@ __global__ void ltpg_commit_neworder_kernel(
 	LTPG_Conflict_Marker *orderline_cm, LTPG_Conflict_Marker *stock_cm,
 	LTPG_Conflict_Marker *item_cm);
 
+template<bool FullTPCC>
 __global__ void ltpg_commit_payment_kernel(
 	WAREHOUSE_Table *warehouse_table, DISTRICT_Table *district_table,
 	CUSTOMER_Table *customer_table, HISTORY_Table *history_table,

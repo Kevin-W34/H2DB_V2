@@ -10,6 +10,10 @@
 #include "workload_config.h"
 #include "ycsb_query.h"
 
+// C++ workers bind their TPC-C mode once, before entering the batch loop.
+template<bool FullTPCC>
+void run_gpu_batch(const WorkloadConfig &config, void *gpu_handle, void *gpu_db_handle);
+
 #ifdef __cplusplus
 extern "C" {
 #endif

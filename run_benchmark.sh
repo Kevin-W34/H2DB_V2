@@ -13,8 +13,9 @@ DRY_RUN=0
 # 默认不单独选中，如果都为0，则代表全跑
 ENABLE_TPCC=0
 ENABLE_YCSB=0
+TPCC_FULL=0
 
-readonly EXECUTABLE="./cmake-build-release/H2DB"
+readonly EXECUTABLE="${H2DB_EXECUTABLE:-./cmake-build-release/H2DB}"
 readonly BASE_OUTPUT_DIR="results"
 readonly TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 readonly OUTPUT_DIR="${BASE_OUTPUT_DIR}/${TIMESTAMP}"
@@ -116,13 +117,15 @@ Usage: $(basename "$0") [OPTIONS]
 Options:
   -h, --help      Show this help message
   --tpcc          Run only TPC-C benchmarks
+  --tpcc-full 0|1 TPC-C mode (0: simplified, default; 1: reserved full NewOrder + Payment)
   --ycsb          Run only YCSB benchmarks
   -d, --dry-run   Print commands without executing
 
 Examples:
-  ./run_benchmarks.sh --tpcc          # Run only TPC-C
-  ./run_benchmarks.sh --ycsb --dry-run # Dry run YCSB only
-  ./run_benchmarks.sh                 # Run both (Default)
+  bash run_benchmark.sh --tpcc --tpcc-full 1 --dry-run
+  bash run_benchmark.sh --tpcc          # Run only TPC-C
+  bash run_benchmark.sh --ycsb --dry-run # Dry run YCSB only
+  bash run_benchmark.sh                 # Run both (Default)
 EOF
 }
 
@@ -181,50 +184,53 @@ run_test() {
     local t_dist=$8
     local r_ratio=$9
 
-    local bench_name=""
-    if [ "$bench_type" -eq 0 ]; then bench_name="TPCC"; else bench_name="YCSB"; fi
-
-    local filename="${bench_name}_CC${cc}_GPU${gpu}_Thd${thd}_SF${sf}"
+    local bench_name="YCSB"
+    local -a cmd=("$EXECUTABLE" --benchmark "$bench_type" --cc "$cc" --use-gpu "$gpu"
+        --threads "$thd" --scale-factor "$sf" --batch-size "$batch" --txn-rate "$t_rate"
+        --txn-dist "$t_dist" --read-ratio "$r_ratio" --duration "$DURATION")
     if [ "$bench_type" -eq 0 ]; then
-        filename="${filename}_Batch${batch}_Rate${t_rate}.txt"
+        bench_name="TPCC"
+        if [ "$TPCC_FULL" -eq 1 ]; then bench_name="TPCC_FULL"; fi
+        cmd+=(--tpcc-full "$TPCC_FULL")
+    fi
+
+    local filename="${bench_name}_CC${cc}_GPU${gpu}_Thd${thd}_SF${sf}_Batch${batch}"
+    if [ "$bench_type" -eq 0 ]; then
+        filename="${filename}_Rate${t_rate}.txt"
     else
-        filename="${filename}_Batch${batch}_Dist${t_dist}_Read${r_ratio}.txt"
+        filename="${filename}_Dist${t_dist}_Read${r_ratio}.txt"
     fi
 
     local filepath="${OUTPUT_DIR}/${filename}"
-
     log_info "Running: $bench_name | CC=$cc | GPU=$gpu | Thd=$thd | SF=$sf | Dur=$DURATION"
 
+    local command_line
+    printf -v command_line '%q ' "${cmd[@]}"
     if [ "$DRY_RUN" -eq 1 ]; then
-        echo "  [DRY-RUN CMD] $EXECUTABLE ..."
+        echo "  [DRY-RUN CMD] $command_line"
         return
     fi
 
     {
-        echo "Command: $EXECUTABLE --benchmark $bench_type --cc $cc --use-gpu $gpu --threads $thd --scale-factor $sf --batch-size $batch --txn-rate $t_rate --txn-dist $t_dist --read-ratio $r_ratio --duration $DURATION"
+        echo "Command: $command_line"
         echo "Start Time: $(date)"
         echo "---------------------------------------------------"
     } > "$filepath"
 
-    set +e
-    $EXECUTABLE \
-        --benchmark "$bench_type" \
-        --cc "$cc" \
-        --use-gpu "$gpu" \
-        --threads "$thd" \
-        --scale-factor "$sf" \
-        --batch-size "$batch" \
-        --txn-rate "$t_rate" \
-        --txn-dist "$t_dist" \
-        --read-ratio "$r_ratio" \
-        --duration "$DURATION" \
-        >> "$filepath" 2>&1
-    local status=$?
-    set -e
-
-    if [ $status -ne 0 ]; then
+    local status=0
+    "${cmd[@]}" >> "$filepath" 2>&1 || status=$?
+    if [ "$bench_name" = "TPCC_FULL" ] && [ "$status" -eq 0 ] &&
+        ! grep -Eq '^TPC-C Mode:[[:space:]]+full([[:space:]]|$)' "$filepath"; then
+        log_error "Executable did not confirm full TPC-C mode. Rebuild H2DB."
+        status=1
+    fi
+    if [ "$status" -ne 0 ]; then
         log_error "Test failed: $filename (Exit Code: $status)"
         echo "!!! TEST FAILED (Exit Code: $status) !!!" >> "$filepath"
+        if [ "$bench_name" = "TPCC_FULL" ]; then
+            tail -n 2 "$filepath" >&2
+            return "$status"
+        fi
     else
         echo "---------------------------------------------------" >> "$filepath"
         echo "End Time: $(date)" >> "$filepath"
@@ -317,10 +323,13 @@ run_tpcc_experiments() {
 
 # 调度器：根据 flags 决定跑哪个
 run_scheduler() {
+    if [ "$ENABLE_TPCC" -eq 1 ] && [ "$TPCC_FULL" -eq 1 ]; then
+        run_tpcc_experiments
+    fi
     if [ "$ENABLE_YCSB" -eq 1 ]; then
         run_ycsb_experiments
     fi
-    if [ "$ENABLE_TPCC" -eq 1 ]; then
+    if [ "$ENABLE_TPCC" -eq 1 ] && [ "$TPCC_FULL" -eq 0 ]; then
         run_tpcc_experiments
     fi
 }
@@ -333,11 +342,24 @@ main() {
         case $1 in
             -h|--help) usage; exit 0 ;;
             --tpcc) ENABLE_TPCC=1; shift ;;
+            --tpcc-full)
+                case "${2-}" in
+                    0|1) TPCC_FULL="$2"; shift 2 ;;
+                    *) log_error "--tpcc-full requires 0 or 1"; exit 1 ;;
+                esac ;;
             --ycsb) ENABLE_YCSB=1; shift ;;
             -d|--dry-run) DRY_RUN=1; log_warn "Dry-run mode enabled."; shift ;;
             *) log_error "Unknown option: $1"; usage; exit 1 ;;
         esac
     done
+
+    if [ "$TPCC_FULL" -eq 1 ] && [ "$ENABLE_TPCC" -eq 0 ]; then
+        if [ "$ENABLE_YCSB" -eq 1 ]; then
+            log_error "--tpcc-full 1 requires TPC-C"
+            exit 1
+        fi
+        ENABLE_TPCC=1
+    fi
 
     # 默认逻辑：如果都没选，就全选
     if [ "$ENABLE_TPCC" -eq 0 ] && [ "$ENABLE_YCSB" -eq 0 ]; then

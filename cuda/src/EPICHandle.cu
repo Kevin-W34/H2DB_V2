@@ -359,6 +359,7 @@ void EPICHandle::print_stats() {
 	std::cout << "  [EPICHandle] avg abort cnt : " << total_abort_cnt_ / batch_cnt_ << std::endl;
 }
 
+template<bool FullTPCC>
 void EPICHandle::run(void *gpu_db_handle) {
 	auto start = std::chrono::high_resolution_clock::now();
 	CUDA_CHECK(cudaStreamSynchronize(copy_stream_));
@@ -366,39 +367,39 @@ void EPICHandle::run(void *gpu_db_handle) {
 		auto tpcc_db = static_cast<TPCCGPUDatabase *>(gpu_db_handle);
 
 		if (neworder_size_ > 0) {
-			mark_neworder_warehouse_kernel<<<(neworder_size_ + 255) / 256,256,0,n_w_stream_>>>(
+			mark_neworder_warehouse_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,n_w_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				warehouse_keys_d_, warehouse_flag_d_, warehouse_versions_d_);
-			mark_neworder_district_kernel<<<(neworder_size_ + 255) / 256,256,0,n_d_stream_>>>(
+			mark_neworder_district_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,n_d_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				district_keys_d_, district_flag_d_, district_versions_d_);
-			mark_neworder_customer_kernel<<<(neworder_size_ + 255) / 256,256,0,n_c_stream_>>>(
+			mark_neworder_customer_kernel<FullTPCC><<<(neworder_size_ + 255) / 256,256,0,n_c_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				customer_keys_d_, customer_flag_d_, customer_versions_d_);
-			mark_neworder_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,n_s_stream_>>>(
+			mark_neworder_stock_kernel<FullTPCC><<<(neworder_size_ * 16 + 255) / 256,256,0,n_s_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				stock_keys_d_, stock_flag_d_, stock_versions_d_, tpcc_db->get_item());
 		}
 		if (payment_size_ > 0) {
-			mark_payment_warehouse_kernel<<<(payment_size_ + 255) / 256,256,0,p_w_stream_>>>(
+			mark_payment_warehouse_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,p_w_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				warehouse_keys_d_, warehouse_flag_d_, warehouse_versions_d_);
-			mark_payment_district_kernel<<<(payment_size_ + 255) / 256,256,0,p_d_stream_>>>(
+			mark_payment_district_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,p_d_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
 				district_keys_d_, district_flag_d_, district_versions_d_);
-			mark_payment_customer_kernel<<<(payment_size_ + 255) / 256,256,0,p_c_stream_>>>(
+			mark_payment_customer_kernel<FullTPCC><<<(payment_size_ + 255) / 256,256,0,p_c_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_, txn_aux_d_,
@@ -418,28 +419,28 @@ void EPICHandle::run(void *gpu_db_handle) {
 			CUDA_CHECK(cudaStreamSynchronize(p_c_stream_));
 		}
 
-		prepare_tpcc_kernel();
+		prepare_tpcc_kernel<FullTPCC>();
 
-		execute_warehouse_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+		execute_warehouse_kernel<FullTPCC><<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 			neworder_size_, payment_size_,
 			neworder_query_d_, payment_query_d_,
 			neworder_results_d_, payment_results_d_,
 			warehouse_versions_d_sorted_, warehouse_scratchpad_d_,
 			warehouse_access_plan_d_, warehouse_keys_d_sorted_, tpcc_db->get_warehouse());
-		execute_district_kernel<<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
+		execute_district_kernel<FullTPCC><<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
 			neworder_size_, payment_size_,
 			neworder_query_d_, payment_query_d_,
 			neworder_results_d_, payment_results_d_,
 			district_versions_d_sorted_, district_scratchpad_d_,
 			district_access_plan_d_, district_keys_d_sorted_, tpcc_db->get_district());
-		execute_customer_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+		execute_customer_kernel<FullTPCC><<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
 			neworder_size_, payment_size_,
 			neworder_query_d_, payment_query_d_,
 			neworder_results_d_, payment_results_d_,
 			customer_versions_d_sorted_, customer_scratchpad_d_,
 			customer_access_plan_d_, customer_keys_d_sorted_, tpcc_db->get_customer());
 		if (neworder_size_ > 0) {
-			execute_stock_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+			execute_stock_kernel<FullTPCC><<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
 				neworder_size_, payment_size_,
 				neworder_query_d_, payment_query_d_,
 				neworder_results_d_, payment_results_d_,
@@ -484,6 +485,8 @@ void EPICHandle::run(void *gpu_db_handle) {
 	++batch_cnt_;
 	clear_auxiliary_struct();
 }
+
+template void EPICHandle::run<false>(void *);
 
 void EPICHandle::get_results(uint32_t &commit_cnt, uint32_t &abort_cnt) {
 	if (config_.benchmark == TPCC) {
@@ -603,6 +606,7 @@ void EPICHandle::clear_auxiliary_struct() {
 	}
 }
 
+template<bool FullTPCC>
 void EPICHandle::prepare_tpcc_kernel() {
 	cub::DeviceRadixSort::SortPairs(
 		warehouse_sort_temp_storage_, warehouse_sort_temp_storage_bytes_,
@@ -676,20 +680,20 @@ void EPICHandle::prepare_tpcc_kernel() {
 			neworder_size_ * 16, stock_stream_);
 	}
 
-	generate_warehouse_plan_kernel<<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
+	generate_warehouse_plan_kernel<FullTPCC><<<(batch_size_ + 255) / 256,256,0,warehouse_stream_>>>(
 		batch_size_, warehouse_flag_d_, warehouse_writes_before_d_,
 		warehouse_writes_glb_offset_d_, warehouse_keys_d_sorted_,
 		warehouse_versions_d_sorted_, warehouse_access_plan_d_);
-	generate_district_plan_kernel<<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
+	generate_district_plan_kernel<FullTPCC><<<(batch_size_ + 255) / 256,256,0,district_stream_>>>(
 		batch_size_, district_flag_d_, district_writes_before_d_,
 		district_writes_glb_offset_d_, district_keys_d_sorted_,
 		district_versions_d_sorted_, district_access_plan_d_);
-	generate_customer_plan_kernel<<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
+	generate_customer_plan_kernel<FullTPCC><<<(batch_size_ + 255) / 256,256,0,customer_stream_>>>(
 		batch_size_, customer_flag_d_, customer_writes_before_d_,
 		customer_writes_glb_offset_d_, customer_keys_d_sorted_,
 		customer_versions_d_sorted_, customer_access_plan_d_);
 	if (neworder_size_ > 0) {
-		generate_stock_plan_kernel<<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
+		generate_stock_plan_kernel<FullTPCC><<<(neworder_size_ * 16 + 255) / 256,256,0,stock_stream_>>>(
 			neworder_size_ * 16, stock_flag_d_, stock_writes_before_d_,
 			stock_writes_glb_offset_d_, stock_keys_d_sorted_,
 			stock_versions_d_sorted_, stock_access_plan_d_);
@@ -731,6 +735,7 @@ void EPICHandle::prepare_ycsb_kernel() {
 	CUDA_CHECK(cudaStreamSynchronize(ycsb_stream_));
 }
 
+template<bool FullTPCC>
 __global__ void mark_neworder_warehouse_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -753,6 +758,7 @@ __global__ void mark_neworder_warehouse_kernel(
 	out_vals[txn_id].query_offset = thID;
 }
 
+template<bool FullTPCC>
 __global__ void mark_neworder_district_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -776,6 +782,7 @@ __global__ void mark_neworder_district_kernel(
 	out_vals[txn_id].query_offset = thID;
 }
 
+template<bool FullTPCC>
 __global__ void mark_neworder_customer_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -800,6 +807,7 @@ __global__ void mark_neworder_customer_kernel(
 	out_vals[txn_id].query_offset = thID;
 }
 
+template<bool FullTPCC>
 __global__ void mark_neworder_stock_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -834,6 +842,7 @@ __global__ void mark_neworder_stock_kernel(
 	out_vals[q_offset * 16 + q_id].query_offset = q_offset * 16 + q_id;
 }
 
+template<bool FullTPCC>
 __global__ void mark_payment_warehouse_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -856,6 +865,7 @@ __global__ void mark_payment_warehouse_kernel(
 	out_vals[txn_id].query_offset = thID;
 }
 
+template<bool FullTPCC>
 __global__ void mark_payment_district_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -879,6 +889,7 @@ __global__ void mark_payment_district_kernel(
 	out_vals[txn_id].query_offset = thID;
 }
 
+template<bool FullTPCC>
 __global__ void mark_payment_customer_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -910,6 +921,7 @@ __global__ void mark_payment_customer_kernel(
 	out_vals[txn_id].query_offset = thID;
 }
 
+template<bool FullTPCC>
 __global__ void generate_warehouse_plan_kernel(
 	uint32_t num_items,
 	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
@@ -934,6 +946,7 @@ __global__ void generate_warehouse_plan_kernel(
 	out_plan[txn_id].version_index = is_write ? glb_offset : (local_offset > 0) ? glb_offset - 1 : 0xFFFFFFFF;
 }
 
+template<bool FullTPCC>
 __global__ void generate_district_plan_kernel(
 	uint32_t num_items,
 	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
@@ -958,6 +971,7 @@ __global__ void generate_district_plan_kernel(
 	out_plan[txn_id].version_index = is_write ? glb_offset : (local_offset > 0) ? glb_offset - 1 : 0xFFFFFFFF;
 }
 
+template<bool FullTPCC>
 __global__ void generate_customer_plan_kernel(
 	uint32_t num_items,
 	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
@@ -982,6 +996,7 @@ __global__ void generate_customer_plan_kernel(
 	out_plan[txn_id].version_index = is_write ? glb_offset : (local_offset > 0) ? glb_offset - 1 : 0xFFFFFFFF;
 }
 
+template<bool FullTPCC>
 __global__ void generate_stock_plan_kernel(
 	uint32_t num_items,
 	uint32_t *sorted_flags, // 排序后的读写标志 (0=Read, 1=Write)
@@ -1009,6 +1024,7 @@ __global__ void generate_stock_plan_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void execute_warehouse_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1090,6 +1106,7 @@ __global__ void execute_warehouse_kernel(
 }
 
 
+template<bool FullTPCC>
 __global__ void execute_district_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1165,6 +1182,7 @@ __global__ void execute_district_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void execute_customer_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
@@ -1255,6 +1273,7 @@ __global__ void execute_customer_kernel(
 	}
 }
 
+template<bool FullTPCC>
 __global__ void execute_stock_kernel(
 	uint32_t neworder_cnt, uint32_t payment_cnt,
 	TPCC_Neworder_query *neworder_query,
